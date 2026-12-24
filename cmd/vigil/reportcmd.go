@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/levapveeskela/lv24-vigil/internal/app"
+	"github.com/levapveeskela/lv24-vigil/internal/model"
 	"github.com/levapveeskela/lv24-vigil/internal/report"
 )
 
@@ -15,9 +17,10 @@ func runReport(args []string, stdout, stderr io.Writer) error {
 	format := fs.String("format", "", "report format: md, json, sarif, junit or html")
 	output := fs.String("output", "", "write the report to a file (\"-\" for stdout)")
 	scanID := fs.String("scan", "", "scan ID to render (default: last scan)")
+	offline := fs.Bool("offline", false, "disable model clients and restrict reports to the current directory")
 	positional, err := parseFlagSet(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprint(stdout, "Usage: vigil report [--format md|json|sarif|junit|html] [--output FILE] [--scan ID]\n\nRenders a stored scan. Without --scan the most recent scan is used.\n")
+		fmt.Fprint(stdout, "Usage: vigil report [--format md|json|sarif|junit|html] [--output FILE] [--scan ID] [--offline]\n\nRenders a stored scan. Without --scan the most recent scan is used. --offline restricts reads to the current directory.\n")
 		return nil
 	}
 	if err != nil {
@@ -27,13 +30,18 @@ func runReport(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("report takes no arguments (got %q); use --scan ID", positional[0])
 	}
 
-	a, err := buildApp(".", stderr)
+	a, err := buildApp(".", stderr, app.WithOffline())
 	if err != nil {
 		return err
 	}
 	defer a.Close()
 
-	res, err := loadScan(a, *scanID)
+	var res *model.ScanResult
+	if *offline {
+		res, err = a.Store.GetForRoot(a.Root, *scanID)
+	} else {
+		res, err = loadScan(a, *scanID)
+	}
 	if err != nil {
 		return err
 	}

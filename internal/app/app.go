@@ -325,7 +325,7 @@ func fillStats(stats *model.Stats, findings []model.Finding) {
 	}
 }
 
-// Review scans only the added lines of a diff.
+// Review scans whole changed files or added lines from a supplied diff.
 func (a *App) Review(ctx context.Context, req model.ScanRequest) (*model.ScanResult, error) {
 	if strings.TrimSpace(req.Diff) == "" && !req.ChangedOnly {
 		req.ChangedOnly = true
@@ -365,6 +365,24 @@ func (a *App) ApplyFix(ctx context.Context, fix *model.Fix) error {
 	}
 	fix.Applied = true
 	return nil
+}
+
+// ExplainRule looks up trusted metadata locally. No report fields or source
+// contents are passed to the model. A local command could inspect the current
+// directory itself, so this mode only supports HTTP providers.
+func (a *App) ExplainRule(ctx context.Context, ruleID string) (string, error) {
+	if !a.LLM {
+		return "", analysis.ErrLLMNotConfigured
+	}
+	if a.Config.Provider == config.ProviderCommand {
+		return "", errors.New("metadata-only explanations require an HTTP provider")
+	}
+	for _, rule := range a.Registry.All() {
+		if meta := rule.Meta(); meta.ID == ruleID {
+			return a.Analyzer.ExplainRule(ctx, meta)
+		}
+	}
+	return "", errors.New("finding has no registered deterministic rule")
 }
 
 // ThreatModel generates a threat model for the configured root.

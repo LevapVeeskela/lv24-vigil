@@ -353,8 +353,8 @@ Container digests, npm provenance and the full flow:
 ```bash
 cd your-repo
 
-# Deterministic rules only: no key, no network.
-vigil scan --no-llm
+# Run deterministic rules locally. Use --no-llm --no-osv on 0.11.0.
+vigil scan --offline
 
 # Add LLM triage with a hosted model.
 export OPENAI_API_KEY=sk-...
@@ -370,7 +370,7 @@ Useful next commands:
 vigil status --json                              # machine-readable environment check
 vigil config validate --json                     # check the effective configuration
 vigil scan --format sarif --fail-on high         # CI gate, SARIF on stdout
-vigil review --base origin/main --format sarif   # review only changed lines
+vigil review --base origin/main --format sarif   # scan changed files in full
 vigil fix VGL-XXXXXXXXXX                         # proposed diff
 vigil fix VGL-XXXXXXXXXX --apply                 # write it, never commit
 vigil threat-model                               # STRIDE-style Markdown, needs a model
@@ -477,7 +477,7 @@ The server exposes 14 tools:
 | Tool | What it does | Needs |
 | --- | --- | --- |
 | `vigil_scan` | Deterministic scan with optional LLM triage; optional OSV | model optional; OSV optional |
-| `vigil_review` | Reviews changed lines or a supplied diff | model optional; OSV optional |
+| `vigil_review` | Reviews changed files or added lines from a supplied diff | model optional; OSV optional |
 | `vigil_explain` | Explains one finding and a fix direction | model |
 | `vigil_fix` | Proposes a minimal diff; applies exactly the reviewed proposal (`fixId` + `diffSha256`) | model |
 | `vigil_threat_model` | STRIDE-style threat model | model |
@@ -522,7 +522,7 @@ prose.
   "binary": "vigil",
   "mcp": { "command": "npx", "args": ["-y", "lv24-vigil", "mcp"] },
   "mcp_registry_name": "io.github.LevapVeeskela/vigil",
-  "deterministic_only": "vigil scan --no-llm",
+  "deterministic_only": "vigil scan --offline",
   "json_report": "vigil scan --format json",
   "sarif": "vigil scan --format sarif --fail-on high",
   "status_json": "vigil status --json",
@@ -537,7 +537,7 @@ prose.
   ],
   "writes_source_files": ["vigil fix --apply", "vigil_fix mode=apply"],
   "network": {
-    "none": ["vigil scan --no-llm", "vigil hardening", "vigil mcp-audit", "vigil sbom"],
+    "none": ["vigil scan --offline", "vigil hardening", "vigil mcp-audit", "vigil sbom"],
     "osv": ["vigil dependencies", "vigil_dependencies", "scan.osv: true"],
     "model": ["scan and review with a model", "vigil fix", "vigil threat-model", "vigil_explain"]
   },
@@ -551,8 +551,8 @@ prose.
 | You need to | MCP tool | CLI |
 | --- | --- | --- |
 | Scan a repository | `vigil_scan` | `vigil scan <path> --no-llm --format json` |
-| Look only at changed lines | `vigil_review` | `vigil review --base origin/main --format json` |
-| Understand one finding | `vigil_explain` | — |
+| Review changed files | `vigil_review` | `vigil review --base origin/main --format json` |
+| Understand one finding | `vigil_explain` | `vigil explain FINDING_ID --scan ID --json` (rule metadata only) |
 | Get a fix as a diff | `vigil_fix` with `apply=false` | `vigil fix <finding-id>` |
 | Confirm a fix worked | `vigil_verify` | scan again |
 | Check dependencies for known advisories | `vigil_dependencies` | `vigil dependencies . --format json` |
@@ -560,7 +560,7 @@ prose.
 | Review release hardening | `vigil_hardening` | `vigil hardening . --format json` |
 | List rules or check the setup | `vigil_rules`, `vigil_status` | `vigil rules --json`, `vigil status --json` |
 | Accept a finding | `vigil_baseline` | `vigil baseline add <finding-id> --reason TEXT` |
-| Render or list stored scans | `vigil_report`, `vigil_history` | `vigil report --format json` |
+| Render or list stored scans | `vigil_report`, `vigil_history` | `vigil report --offline --format json`, `vigil history --json` |
 
 ### MCP tool arguments
 
@@ -607,6 +607,9 @@ finding:
 `severity` is `info`, `low`, `medium`, `high` or `critical`; `source` is `rule`,
 `llm` or `hybrid`. Pass `id` to `vigil fix`, `vigil_explain` and
 `vigil_verify`. The `fingerprint` survives a line move, the `id` does not.
+Treat `inconclusive: true` as unverified. Read `reason` before closing an
+issue, for example `too_large` when the original file exceeded the size limit.
+Adding a baseline entry or an inline exception does not count as a fix.
 
 ### Rules that matter when you drive it
 
@@ -628,6 +631,30 @@ finding:
 
 Full agent index: [`llms.txt`](llms.txt) · onboarding:
 [`AGENTS.md`](AGENTS.md) · client recipes: [docs/mcp.md](docs/mcp.md).
+
+### Explore a stored scan in the development build
+
+Run `vigil scan --offline` or `vigil review --offline` to skip model and OSV
+requests. The published 0.11.0 CLI uses `--no-llm --no-osv` instead.
+
+From the scanned directory, use `vigil history --json` to pick a scan and
+`vigil report --offline --scan ID --format json --output -` to read it.
+Review `vigil instructions --json` before using
+`vigil explain FINDING_ID --scan ID --json`. The explanation request sends
+built-in rule metadata and the displayed guidance to the selected HTTP model.
+It excludes source code, evidence and file paths. The original scan stays
+unchanged. [CLI reference](docs/cli.md#history-and-explanations).
+
+Guidance 1.2 covers all 14 MCP tools. Its version identifies the instructions.
+For a trusted local server supporting OpenAI Chat Completions, set
+`VIGIL_PROVIDER=custom`, `VIGIL_MODEL` and `VIGIL_BASE_URL` for the explanation
+request. [Keyless mode](docs/providers.md) requires a loopback URL and
+`VIGIL_NO_AUTH=1`.
+
+Vigil Desktop is a separate local Windows build. It runs the bundled CLI
+offline and requests a model explanation only when you select that action.
+There is no public Desktop release yet. See the [product specification](docs/plans/2026-12-23-unified-vigil-spec.md)
+and [delivery plan](docs/plans/2026-12-23-unified-vigil-plan.md).
 
 ## Providers
 
@@ -761,8 +788,11 @@ Details and limits: [docs/security-model.md](docs/security-model.md).
 
 ## Before commit / before deploy
 
-One deterministic gate everywhere: `vigil scan --no-llm --fail-on high`. No
-model, no key, no network.
+Use `vigil scan --offline --fail-on high` for a local gate.
+`scan` and `review` disable both the model and OSV with `--offline`.
+`--no-llm` alone leaves any configured OSV lookup enabled. On 0.11.0 use
+`--no-llm --no-osv`. After upgrading, reinstall managed hooks with the
+same mode and threshold to update their scripts.
 
 | You want | Path | Setup |
 | --- | --- | --- |
@@ -780,7 +810,7 @@ vigil hook status
 vigil hook uninstall
 ```
 
-The hook runs `git diff --cached --unified=0 --no-color | vigil scan --diff - --no-llm --fail-on high --quiet`
+The hook runs `git diff --cached --unified=0 --no-color | vigil scan --diff - --offline --fail-on high --quiet`
 for a commit. A pre-push hook diffs against `@{upstream}` and falls back to
 `HEAD~1` (then `HEAD` on a single-commit branch). It is marked
 `# managed by lv24-vigil`, honours `VIGIL_BIN` (default `vigil`) and never
@@ -829,7 +859,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm i -g lv24-vigil@latest
-      - run: vigil scan . --no-llm --format sarif --output vigil.sarif --fail-on "$FAIL_ON"
+      - run: vigil scan . --no-llm --no-osv --format sarif --output vigil.sarif --fail-on "$FAIL_ON"
       - if: always() && hashFiles('vigil.sarif') != ''
         uses: github/codeql-action/upload-sarif@v4
         with: { sarif_file: vigil.sarif }
@@ -859,7 +889,7 @@ vigil:
     GIT_DEPTH: "0"
   script:
     - npm i -g lv24-vigil@latest
-    - vigil scan . --no-llm --format sarif --output vigil.sarif --fail-on high
+    - vigil scan . --no-llm --no-osv --format sarif --output vigil.sarif --fail-on high
   artifacts:
     when: always
     paths: [vigil.sarif]

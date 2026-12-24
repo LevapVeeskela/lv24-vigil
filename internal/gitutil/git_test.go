@@ -229,6 +229,13 @@ func TestChangedFilesIncludesDeletion(t *testing.T) {
 	if len(changed) != 1 || changed[0] != "gone.go" {
 		t.Fatalf("ChangedFiles = %v, want [gone.go]", changed)
 	}
+	if !Deleted(t.Context(), dir, "gone.go") || Deleted(t.Context(), dir, "untracked.go") {
+		t.Fatal("only the tracked deletion should be confirmed")
+	}
+	gitRun(t, dir, "add", "-u")
+	if !Deleted(t.Context(), dir, "gone.go") {
+		t.Fatal("staged deletion was not confirmed")
+	}
 }
 
 func TestRejectsOptionLikeBaseRefs(t *testing.T) {

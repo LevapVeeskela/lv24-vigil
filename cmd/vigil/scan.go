@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/levapveeskela/lv24-vigil/internal/app"
 	"github.com/levapveeskela/lv24-vigil/internal/model"
 	"github.com/levapveeskela/lv24-vigil/internal/report"
 )
@@ -19,6 +20,7 @@ type scanOptions struct {
 	changed     bool
 	base        string
 	diff        string
+	offline     bool
 	noLLM       bool
 	deep        bool
 	threatModel bool
@@ -45,9 +47,10 @@ func registerScanFlags(fs *flag.FlagSet, o *scanOptions, review bool) {
 	if !review {
 		fs.BoolVar(&o.changed, "changed", false, "scan only files changed against --base")
 	}
-	fs.StringVar(&o.base, "base", o.base, "git ref for --changed and --diff")
+	fs.StringVar(&o.base, "base", o.base, "git ref for changed files, ignored with --diff")
 	fs.StringVar(&o.diff, "diff", "", "unified diff file to scan (\"-\" for stdin)")
-	fs.BoolVar(&o.noLLM, "no-llm", false, "deterministic rules only")
+	fs.BoolVar(&o.offline, "offline", false, "disable the model and OSV lookups")
+	fs.BoolVar(&o.noLLM, "no-llm", false, "skip model analysis without changing OSV settings")
 	fs.BoolVar(&o.deep, "deep", false, "run the deep LLM review")
 	fs.BoolVar(&o.threatModel, "threat-model", false, "generate a threat model during the scan")
 	fs.Var(&o.include, "include", "only scan matching globs (repeatable, comma-separated)")
@@ -99,7 +102,11 @@ func runScanLikeMode(name string, args []string, review, hardening bool, stdout,
 		return err
 	}
 
-	a, err := buildApp(root, stderr)
+	var options []app.Option
+	if o.offline {
+		options = append(options, app.WithOffline())
+	}
+	a, err := buildApp(root, stderr, options...)
 	if err != nil {
 		return err
 	}
@@ -356,6 +363,9 @@ func printScanUsage(w io.Writer, name string, review bool) {
 		changed = ""
 	}
 	intro := "Scans a repository or directory with deterministic rules and, when a model is\nconfigured, LLM triage."
+	if review {
+		intro = "Scans entire changed files against --base (default HEAD). With --diff,\ndeterministic rules scan only added lines from the supplied patch."
+	}
 	if name == "hardening" {
 		intro = "Runs only the anti-RE hardening rules (VGL-ARE-*), deterministically and offline:\n" +
 			"no model, no OSV lookup. --rules may narrow the set to VGL-ARE IDs only;\n" +
@@ -369,10 +379,12 @@ func printScanUsage(w io.Writer, name string, review bool) {
 Flags:`, name, intro)
 	fmt.Fprintf(w, `
   --path DIR             scan root (default .)
-%s  --base REF             git ref to diff against (default HEAD)
+%s  --base REF             git ref for changed files (default HEAD, ignored with --diff)
   --diff FILE            scan added lines from a unified diff ("-" = stdin)
   --mode MODE            quick, standard or deep
-  --no-llm               deterministic rules only
+  --offline              disable the model and OSV lookups
+  --no-llm               skip model analysis without changing OSV settings
+  --no-osv               skip the configured OSV dependency lookup
   --deep                 run the deep LLM review
   --threat-model         generate a threat model during the scan
   --include GLOB         only scan matching files (repeatable, comma-separated)

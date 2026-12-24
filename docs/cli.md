@@ -26,6 +26,9 @@ vigil
 | `vigil sbom [path]` | Build a CycloneDX 1.6 or SPDX 2.3 dependency inventory. |
 | `vigil baseline` | List, add, remove, prune or clear the suppression baseline. |
 | `vigil report` | Render a stored scan. `--format junit` is available here only. |
+| `vigil history` | List stored scans for the current directory. |
+| `vigil instructions` | Show the versioned guidance used by `explain`. |
+| `vigil explain` | Ask a configured HTTP model to explain a registered rule from an existing scan. |
 | `vigil precheck` | Upload a SARIF report to the LV24 security control plane as a pre-check. |
 | `vigil hook install` | Install a local pre-commit or pre-push gate. |
 | `vigil hook status` | Show installed Vigil hooks, marker and target command. |
@@ -43,7 +46,7 @@ vigil hook uninstall
 ```
 
 `pre-commit` (default) runs
-`git diff --cached --unified=0 --no-color | vigil scan --diff - --no-llm --fail-on high --quiet`; `pre-push`
+`git diff --cached --unified=0 --no-color | vigil scan --diff - --offline --fail-on high --quiet`; `pre-push`
 uses `@{upstream}` and falls back to `HEAD~1` (then `HEAD` on a single-commit
 branch). The generated script is `#!/bin/sh`, executable and marked
 `# managed by lv24-vigil`. It honours `VIGIL_BIN` (default `vigil`) and fails
@@ -64,7 +67,8 @@ These flags are shared by `vigil scan` and `vigil review`, except where noted.
 | `--changed` | - | Scan only files changed against `--base`. `scan` only. |
 | `--base REF` | git ref | Ref for `--changed` (and for `review` when no `--diff` is given). Default `HEAD`. |
 | `--diff FILE` | path or `-` | Scan added lines from a unified diff file. `-` reads stdin. It is not a git ref; use `--base` for that. |
-| `--no-llm` | - | Deterministic rules only. |
+| `--offline` | - | Disable model clients and OSV lookups, including configured endpoints. |
+| `--no-llm` | - | Disable model analysis. Configured OSV lookups remain enabled. |
 | `--deep` | - | Run the LLM deep review. |
 | `--threat-model` | - | Generate a threat model during the scan. |
 | `--include GLOB` | glob, repeatable | Only scan matching paths. Comma-separated values also work. |
@@ -128,7 +132,7 @@ Grammar, expiry and precedence: [rules.md](rules.md#inline-suppressions).
 
 ## Review
 
-Review changed lines against `HEAD`:
+Review changed files against `HEAD`:
 
 ```bash
 vigil review
@@ -146,10 +150,12 @@ Review a saved diff:
 vigil review --diff change.diff
 ```
 
-`review` uses `--mode quick` and only looks at added lines; passing `--deep`
-still enables the optional LLM deep review. It does not have a `--changed` flag
-because reviewing changes is the whole point. Use `fetch-depth: 0` in GitHub
-Actions so the base ref exists. See [ci.md](ci.md).
+`review` uses quick mode. Without `--diff`, deterministic rules read entire
+changed files, including eligible untracked files. A finding may be on an
+unchanged line. With `--diff`, only added lines in the supplied patch are
+checked and `--base` is ignored. Passing `--deep` still enables the optional
+LLM deep review. Use `fetch-depth: 0` in GitHub Actions so the base ref exists.
+See [ci.md](ci.md).
 
 ## Fix
 
@@ -180,6 +186,35 @@ also pass. Vigil never commits, stages or pushes.
 A fix needs a model. If no provider is configured, `vigil fix` returns an error
 that tells you which variables to set.
 
+## History and explanations
+
+Run these commands from the original scan directory. All three support
+`--json` with `schemaVersion` set to the string `"1"`.
+
+```bash
+vigil history --limit 10 --json
+vigil report --offline --scan "$SCAN_ID" --format json --output -
+vigil instructions --json
+vigil explain "$FINDING_ID" --scan "$SCAN_ID" --json
+```
+
+- `history` lists the newest scans first, even when several directories
+  share the same user cache. `--limit` accepts 1–100 and defaults to 50.
+  `scans` is an array of `id`, `startedAt`, `findings`, `critical` and `high`
+  summaries. An empty history returns an empty array.
+- `instructions` shows the Russian-language policy, its `version` and
+  `tools` with `name` and `instruction` for each MCP tool. Both this command
+  and `history` work locally without a provider.
+- `explain` requires the exact finding ID. The optional `--scan` defaults to
+  the newest scan for the current directory. Only the built-in rule metadata
+  and the displayed guidance enter the prompt. No source, file paths,
+  snippets, evidence or stored report text are sent. The model receives no
+  tools. The response includes `scanId`, `findingId`, `provider`, `model`
+  and an advisory `explanation`. This mode supports HTTP providers only.
+  Missing rules, unavailable models and unknown scans return an error without
+  changing the original results. The existing MCP `vigil_explain` can include
+  file context when a model is configured.
+
 ## Report
 
 Render the last stored scan:
@@ -198,6 +233,7 @@ vigil report --scan scan_20260101T120000_ab12cd
 | `--format FMT` | `md`, `json`, `sarif`, `junit` or `html`. Default from config. |
 | `--output FILE` | Write to a file. `-` means stdout. |
 | `--scan ID` | Scan to render. Default: the most recent scan. |
+| `--offline` | Restrict the lookup to the current directory and disable model clients. |
 
 `vigil report` reads the local store. It does not run a new scan.
 

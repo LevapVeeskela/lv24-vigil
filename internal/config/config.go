@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -79,6 +80,7 @@ type Config struct {
 	Model       string        `yaml:"model"`
 	BaseURL     string        `yaml:"base_url"`
 	APIKey      string        `yaml:"api_key"`
+	NoAuth      bool          `yaml:"-"` // VIGIL_NO_AUTH is an explicit process-only choice.
 	MaxTokens   int           `yaml:"max_tokens"`
 	Temperature float64       `yaml:"temperature"`
 	Timeout     time.Duration `yaml:"timeout"`
@@ -586,10 +588,26 @@ func mergeFloat(dst *float64, src *float64, key, path string, sources map[string
 
 func applyEnv(cfg *Config) error {
 	// Explicit Vigil variables win over provider conventions.
+	previousProvider, previousURL := CanonicalProvider(cfg.Provider), cfg.BaseURL
 	setStr(&cfg.Provider, "VIGIL_PROVIDER", cfg.Sources)
 	setStr(&cfg.Model, "VIGIL_MODEL", cfg.Sources)
 	setStr(&cfg.BaseURL, "VIGIL_BASE_URL", cfg.Sources)
+	// A user-file credential belongs to its original endpoint. An explicit
+	// VIGIL_API_KEY can still authenticate a newly selected custom endpoint.
+	if CanonicalProvider(cfg.Provider) == ProviderCustom &&
+		(previousProvider != ProviderCustom || previousURL != cfg.BaseURL) {
+		cfg.APIKey = ""
+		delete(cfg.Sources, "api_key")
+	}
 	setStr(&cfg.APIKey, "VIGIL_API_KEY", cfg.Sources)
+	if raw := strings.TrimSpace(os.Getenv("VIGIL_NO_AUTH")); raw != "" {
+		enabled, err := strconv.ParseBool(raw)
+		if err != nil {
+			return errors.New("VIGIL_NO_AUTH must be a boolean")
+		}
+		cfg.NoAuth = enabled
+		cfg.Sources["no_auth"] = "env:VIGIL_NO_AUTH"
+	}
 	setInt(&cfg.MaxTokens, "VIGIL_MAX_TOKENS", cfg.Sources)
 	setFloat(&cfg.Temperature, "VIGIL_TEMPERATURE", cfg.Sources)
 	setInt(&cfg.MaxSteps, "VIGIL_MAX_STEPS", cfg.Sources)
@@ -669,7 +687,11 @@ func applyEnv(cfg *Config) error {
 		}
 	}
 	cfg.Provider = CanonicalProvider(cfg.Provider)
-	if cfg.APIKey == "" {
+	if cfg.NoAuth {
+		// Never carry the user profile's credentials to a local override.
+		cfg.APIKey = ""
+		cfg.Sources["api_key"] = "env:VIGIL_NO_AUTH"
+	} else if cfg.APIKey == "" {
 		cfg.APIKey = providerKey(cfg.Provider)
 		if cfg.APIKey != "" {
 			cfg.Sources["api_key"] = "env:" + providerKeyName(cfg.Provider)
@@ -831,7 +853,6 @@ func providerDefaultModel(provider string) string {
 	}
 }
 
-// Validate checks the resolved configuration.
 // CanonicalProvider maps accepted aliases to the canonical provider name.
 func CanonicalProvider(provider string) string {
 	p := strings.ToLower(strings.TrimSpace(provider))
@@ -841,8 +862,22 @@ func CanonicalProvider(provider string) string {
 	return p
 }
 
+func localModelURL(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return false
+	}
+	host := u.Hostname()
+	return strings.EqualFold(host, "localhost") || net.ParseIP(host).IsLoopback()
+}
+
+// Validate checks the resolved configuration.
 func (c *Config) Validate() error {
 	c.Provider = CanonicalProvider(c.Provider)
+	if c.NoAuth && (c.Provider != ProviderCustom || !localModelURL(c.BaseURL) || c.APIKey != "") {
+		return errors.New("VIGIL_NO_AUTH requires custom with an HTTP(S) loopback URL and no credentials, query or fragment")
+	}
 	if c.Provider != "" {
 		switch c.Provider {
 		case ProviderOpenAI, ProviderAnthropic, ProviderGemini, ProviderOpenRouter,
@@ -864,7 +899,7 @@ func (c *Config) Validate() error {
 	// report "LLM disabled" until the user pastes the key; the LLM factory
 	// still refuses to build a client without one. command uses the local
 	// CLI's own authentication, so it needs no key either.
-	if c.Provider != "" && c.Provider != ProviderOllama && c.Provider != ProviderLMStudio && c.Provider != ProviderOpenCodeGo && c.Provider != ProviderCommand && c.APIKey == "" {
+	if !c.NoAuth && c.Provider != "" && c.Provider != ProviderOllama && c.Provider != ProviderLMStudio && c.Provider != ProviderOpenCodeGo && c.Provider != ProviderCommand && c.APIKey == "" {
 		return fmt.Errorf("provider %q requires an API key (set VIGIL_API_KEY or the provider's key variable)", c.Provider)
 	}
 	if c.Provider == ProviderCustom && c.BaseURL == "" {

@@ -71,6 +71,12 @@ func runWithIO(args []string, stdout, stderr io.Writer) error {
 		return runBaseline(rest, stdout, stderr)
 	case "report":
 		return runReport(rest, stdout, stderr)
+	case "history":
+		return runHistory(rest, stdout)
+	case "instructions":
+		return runInstructions(rest, stdout)
+	case "explain":
+		return runExplain(rest, stdout, stderr)
 	case "precheck":
 		return runPrecheck(rest, stdout, stderr)
 	case "hook", "hooks":
@@ -93,7 +99,10 @@ func printHelp(w io.Writer) {
 
 Usage:
   vigil scan [path] [flags]        scan a repository or directory
-  vigil review [flags]             review only changed lines
+  vigil review [flags]             review changed files or added lines from --diff
+  vigil history [--json]           list stored scans for this directory
+  vigil instructions [--json]      show model guidance without contacting a model
+  vigil explain FINDING_ID [flags] explain a stored finding using rule metadata only
   vigil fix FINDING_ID [flags]     propose (or apply) a fix
   vigil threat-model [path]        generate a threat model
   vigil mcp [--root DIR]           run as an MCP server (stdio)
@@ -121,7 +130,8 @@ Scan flags:
   --changed                      only files changed against --base
   --base REF                     git ref for --changed (default HEAD)
   --diff FILE                    scan added lines from a unified diff ("-" = stdin)
-  --no-llm                       deterministic rules only
+  --offline                      disable the model and OSV lookups
+  --no-llm                       skip model analysis without changing OSV settings
   --deep                         run the deep LLM review
   --threat-model                 generate a threat model as part of the scan
   --include GLOB                 only scan matching files (repeatable, comma-separated)

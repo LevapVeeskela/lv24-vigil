@@ -23,9 +23,9 @@ type reviewArgs struct {
 func registerReview(srv *mcp.Server, d Deps) {
 	srv.AddTool(mcp.Tool{
 		Name:  "vigil_review",
-		Title: "Review changed lines with Vigil",
-		Description: "Scan only the added lines of a diff: the working-tree changes against a git ref, " +
-			"or a unified diff supplied by the client. Returns a text summary and the windowed scan result. " +
+		Title: "Review changed files or a unified diff with Vigil",
+		Description: "Scan entire changed files against a git ref, or just the added lines " +
+			"when the client supplies a unified diff. Returns a text summary and the windowed scan result. " +
 			"Results are windowed: maxFindings is the page size (default 50, capped at 500) and offset " +
 			"selects the page; the page object states total, hasMore and nextOffset, and a coverage " +
 			"object states what was scanned and whether a model was used. Writes local scan history, " +
@@ -96,10 +96,10 @@ func handleReview(ctx context.Context, d Deps, raw json.RawMessage) (*mcp.CallTo
 
 func reviewSummary(d Deps, res *model.ScanResult, page pageInfo, cov *coverageInfo, args reviewArgs, baseRef string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Vigil review (quick) — %d new finding(s) on changed lines\n", page.Total)
+	fmt.Fprintf(&b, "Vigil review (quick) — %d finding(s)\n", page.Total)
 	fmt.Fprintf(&b, "Root: %s\n", res.Root)
 	if strings.TrimSpace(args.Diff) != "" {
-		b.WriteString("Input: unified diff supplied by the client\n")
+		b.WriteString("Input: added lines of the unified diff supplied by the client\n")
 	} else {
 		fmt.Fprintf(&b, "Input: changed files against %s\n", baseRef)
 	}
@@ -115,9 +115,9 @@ func reviewSummary(d Deps, res *model.ScanResult, page pageInfo, cov *coverageIn
 	fmt.Fprintf(&b, "Warnings: %s\n", warningLine(res.Errors))
 
 	if page.Total == 0 {
-		b.WriteString("\nNo findings on the added lines.\n")
+		b.WriteString("\nNo findings reported for this review.\n")
 		if res.Stats.FilesScanned == 0 {
-			fmt.Fprintf(&b, "No changed files were detected for %s; the diff may be empty or the path may not be a git repository.\n", baseRef)
+			b.WriteString("No files were scanned. Check the selection and skipped files.\n")
 		}
 		return b.String()
 	}

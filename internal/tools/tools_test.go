@@ -771,7 +771,7 @@ func TestReviewDiff(t *testing.T) {
 	if scan.Findings[0].Location.Path != "example.py" {
 		t.Errorf("review finding path = %q, want example.py", scan.Findings[0].Location.Path)
 	}
-	if !strings.Contains(textOf(t, res), "changed lines") {
+	if !strings.Contains(textOf(t, res), "added lines") {
 		t.Errorf("review summary does not describe the diff scope:\n%s", textOf(t, res))
 	}
 }

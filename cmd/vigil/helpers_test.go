@@ -44,7 +44,7 @@ func writeTestFile(t *testing.T, dir, name, content string) {
 func clearProviderEnv(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
-		"VIGIL_PROVIDER", "VIGIL_MODEL", "VIGIL_API_KEY", "VIGIL_BASE_URL",
+		"VIGIL_PROVIDER", "VIGIL_MODEL", "VIGIL_API_KEY", "VIGIL_BASE_URL", "VIGIL_NO_AUTH",
 		"VIGIL_FORMAT", "VIGIL_MODE", "VIGIL_MIN_SEVERITY", "VIGIL_USE_LLM",
 		"VIGIL_MAX_FINDINGS", "VIGIL_CONCURRENCY", "VIGIL_TIMEOUT",
 		"VIGIL_MAX_TOKENS", "VIGIL_TEMPERATURE", "VIGIL_MAX_STEPS",

@@ -618,7 +618,11 @@ func (a *Analyzer) Explain(ctx context.Context, f model.Finding, root string) (s
 	if err != nil {
 		return "", fmt.Errorf("explain: %w", err)
 	}
-	text := strings.TrimSpace(strings.TrimPrefix(llm.StripFences(resp.Text), "\ufeff"))
+	return cleanExplanation(resp.Text)
+}
+
+func cleanExplanation(raw string) (string, error) {
+	text := strings.TrimSpace(strings.TrimPrefix(llm.StripFences(raw), "\ufeff"))
 	if text == "" {
 		return "", errors.New("explain: model returned an empty response")
 	}

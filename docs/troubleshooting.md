@@ -153,7 +153,8 @@ if supplied.
 - Check that the changes are in tracked files or untracked files that are not
   ignored by the built-in excludes.
 - `--diff FILE` expects a unified diff, not a patch from another format.
-- Review only looks at added lines; a removed line is not a finding location.
+- `review --base` checks changed files in full. `review --diff` checks only
+  added lines from the supplied patch.
 - On Windows PowerShell, `git diff > change.diff` can write UTF-16LE, which is
   not a valid diff input. Use `git diff --output=change.diff` or
   `git diff | Out-File -Encoding utf8 change.diff`.

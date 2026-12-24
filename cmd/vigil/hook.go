@@ -305,9 +305,9 @@ func binaryAvailable(bin string) bool {
 
 func hookTargetCommand(mode, failOn string) string {
 	if mode == "pre-push" {
-		return fmt.Sprintf("vigil scan --changed --base @{upstream} (fallback HEAD~1) --no-llm --fail-on %s --quiet", failOn)
+		return fmt.Sprintf("vigil scan --changed --base @{upstream} (fallback HEAD~1) --offline --fail-on %s --quiet", failOn)
 	}
-	return fmt.Sprintf("git diff --cached --unified=0 --no-color | vigil scan --diff - --no-llm --fail-on %s --quiet", failOn)
+	return fmt.Sprintf("git diff --cached --unified=0 --no-color | vigil scan --diff - --offline --fail-on %s --quiet", failOn)
 }
 
 func hookTargetFromScript(data []byte, mode string) string {
@@ -329,7 +329,7 @@ if git diff --cached --quiet; then
   exit 0
 fi
 
-git diff --cached --unified=0 --no-color | "$VIGIL_BIN" scan --diff - --no-llm --fail-on '%s' --quiet
+git diff --cached --unified=0 --no-color | "$VIGIL_BIN" scan --diff - --offline --fail-on '%s' --quiet
 `
 
 // prePushHookBody keeps the upstream comparison with a usable fallback for a
@@ -344,7 +344,7 @@ if ! git rev-parse --verify --quiet 'HEAD~1' >/dev/null 2>&1; then
   base='HEAD'
 fi
 
-"$VIGIL_BIN" scan --changed --base "$base" --no-llm --fail-on '%s' --quiet
+"$VIGIL_BIN" scan --changed --base "$base" --offline --fail-on '%s' --quiet
 `
 
 // hookScript generates a POSIX sh hook. The pre-commit variant scans the
@@ -400,7 +400,7 @@ func printHookUsage(w io.Writer) {
   vigil hook status
   vigil hook uninstall
 
-Install a local git hook that runs a deterministic scan of changed files before
+Install a local git hook that runs an offline scan of changed files before
 a commit (default) or a push. Hooks are marked with "# managed by lv24-vigil".
 A foreign hook is never replaced or removed silently: install refuses unless
 --force is given, and --force saves the old hook as <hook>.pre-vigil.bak.
@@ -410,11 +410,11 @@ Options:
   --mode MODE       pre-commit (default) or pre-push
   --force           back up and replace a hook not managed by Vigil
   --fail-on LEVEL   low, medium, high or critical (default high)
-  --no-llm          accepted for clarity; hook scans are always deterministic
+  --no-llm          accepted for clarity; hook scans are always offline
 
 The pre-commit hook scans the staged diff only, and exits 0 when nothing is
 staged:
-  git diff --cached --unified=0 --no-color | vigil scan --diff - --no-llm --fail-on LEVEL --quiet
+  git diff --cached --unified=0 --no-color | vigil scan --diff - --offline --fail-on LEVEL --quiet
 The pre-push hook uses --base @{upstream}, falling back to HEAD~1.
 
 Environment:

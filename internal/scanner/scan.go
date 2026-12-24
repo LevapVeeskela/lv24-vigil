@@ -135,10 +135,19 @@ func (s *Scanner) ScanFiles(ctx context.Context, files []*rules.File, opts Optio
 // applies; ignore/include patterns do not, because the caller has already made
 // an explicit selection.
 func (s *Scanner) ScanPaths(ctx context.Context, root string, paths []string, opts Options) (*model.ScanResult, error) {
+	res, _, err := s.ScanPathsWithCoverage(ctx, root, paths, opts)
+	return res, err
+}
+
+// ScanPathsWithCoverage also reports each in-root path's outcome, keyed by
+// its normalised relative path. An empty value means the file was read and
+// submitted to the rules, a nonempty value is a skip reason. An absent key
+// gives no evidence of coverage. This map never enters a stored report.
+func (s *Scanner) ScanPathsWithCoverage(ctx context.Context, root string, paths []string, opts Options) (*model.ScanResult, map[string]string, error) {
 	started := time.Now().UTC()
 	rootAbs, err := resolveRoot(root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	opts.Root = rootAbs
 
@@ -149,10 +158,10 @@ func (s *Scanner) ScanPaths(ctx context.Context, root string, paths []string, op
 		reasons map[string]int
 		errs    []string
 	)
-	seen := make(map[string]bool, len(paths))
+	coverage := make(map[string]string, len(paths))
 	for _, p := range paths {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		absPath, relPath, ok := resolveInput(rootAbs, p)
 		if !ok {
@@ -161,24 +170,26 @@ func (s *Scanner) ScanPaths(ctx context.Context, root string, paths []string, op
 			errs = append(errs, fmt.Sprintf("skip %q: outside scan root", p))
 			continue
 		}
-		if seen[relPath] {
+		if _, seen := coverage[relPath]; seen {
 			skipped++
 			reasons = countSkip(reasons, skipReasonDuplicate)
 			continue
 		}
-		seen[relPath] = true
 		f, err := loadFile(absPath, relPath, maxBytes, opts.FollowLinks)
 		if err != nil {
 			skipped++
-			reasons = countSkip(reasons, skipReasonForErr(err))
+			coverage[relPath] = skipReasonForErr(err)
+			reasons = countSkip(reasons, coverage[relPath])
 			if !isSkipError(err) && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, fmt.Sprintf("read %s: %v", relPath, err))
 			}
 			continue
 		}
+		coverage[relPath] = ""
 		files = append(files, f)
 	}
-	return s.scanFiles(ctx, files, opts, skipped, reasons, errs, started)
+	res, err := s.scanFiles(ctx, files, opts, skipped, reasons, errs, started)
+	return res, coverage, err
 }
 
 func (s *Scanner) scanFiles(ctx context.Context, input []*rules.File, opts Options, skipped int, reasons map[string]int, initialErrors []string, started time.Time) (*model.ScanResult, error) {

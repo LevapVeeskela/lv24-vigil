@@ -4,6 +4,23 @@ All notable changes to Vigil are documented here. The format is loosely based on
 Keep a Changelog; versions follow semantic versioning once the public API is
 stable.
 
+## Unreleased
+
+- Guidance 1.2 requests concise plain-text explanations that preserve the
+  rule severity and distinguish configuration warnings from observed events.
+  The guide version stays in catalogue metadata outside the model prompt.
+- Added directory-scoped `history`, `report --offline`, a versioned
+  `instructions` catalogue and `explain` for advisory explanations from
+  trusted rule metadata. The existing MCP explanation contract is unchanged.
+- Added `VIGIL_NO_AUTH=1` for a local custom model. Changing custom endpoints
+  no longer reuses credentials from the previous user-file profile.
+- Added `--offline` to `scan` and `review` to disable both model and OSV
+  access. Newly generated commit and push hooks use this mode. Reinstall
+  existing hooks after upgrading to pick up the change.
+- Fixed `vigil_verify` reporting a skipped or unverified target as resolved.
+  Incomplete rechecks return `inconclusive` and a reason. Verification ignores
+  inline and baseline suppressions.
+
 ## 0.11.0 - 2026-11-19
 
 Minor release. **No rule changes**: 263 rules in ten families, 14 MCP tools. The

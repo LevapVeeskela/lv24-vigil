@@ -186,7 +186,7 @@ scan:
   inline_suppressions: false
 ```
 
-With `--diff` and `vigil review`, only added lines are scanned. A directive on
+With `scan --diff` or `review --diff`, only added lines are scanned. A directive on
 the unchanged line directly above an added line still applies: when the file
 the scanner was given does not contain that line (a padded diff file), it is
 read from the working tree, for example:

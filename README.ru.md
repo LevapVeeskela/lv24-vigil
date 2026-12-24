@@ -344,8 +344,8 @@ Digest контейнера, npm provenance и полная процедура:
 ```bash
 cd your-repo
 
-# Только детерминированные правила: без ключа и сети.
-vigil scan --no-llm
+# Локальная проверка. Для версии 0.11.0 используйте --no-llm --no-osv.
+vigil scan --offline
 
 # Добавить LLM-триаж с облачной моделью.
 export OPENAI_API_KEY=sk-...
@@ -361,7 +361,7 @@ VIGIL_PROVIDER=ollama VIGIL_MODEL=qwen2.5-coder:14b vigil scan
 vigil status --json                              # проверка окружения для машин
 vigil config validate --json                     # проверка итоговой конфигурации
 vigil scan --format sarif --fail-on high         # CI-гейт, SARIF в stdout
-vigil review --base origin/main --format sarif   # только изменённые строки
+vigil review --base origin/main --format sarif   # изменённые файлы целиком
 vigil fix VGL-XXXXXXXXXX                         # предложенный diff
 vigil fix VGL-XXXXXXXXXX --apply                 # записать, без коммита
 vigil threat-model                               # STRIDE-модель в Markdown, нужна модель
@@ -471,7 +471,7 @@ args = ["-y", "lv24-vigil", "mcp"]
 | Инструмент | Что делает | Что нужно |
 | --- | --- | --- |
 | `vigil_scan` | Детерминированный скан с опциональным LLM-разбором; опционально OSV | модель опционально; OSV опционально |
-| `vigil_review` | Ревью изменённых строк или переданного diff | модель опционально; OSV опционально |
+| `vigil_review` | Проверяет изменённые файлы или добавленные строки из переданного diff | модель опционально; OSV опционально |
 | `vigil_explain` | Объясняет одну находку и направление фикса | модель |
 | `vigil_fix` | Предлагает минимальный diff; применяет ровно проверенное предложение (`fixId` + `diffSha256`) | модель |
 | `vigil_threat_model` | Модель угроз в стиле STRIDE | модель |
@@ -516,7 +516,7 @@ args = ["-y", "lv24-vigil", "mcp"]
   "binary": "vigil",
   "mcp": { "command": "npx", "args": ["-y", "lv24-vigil", "mcp"] },
   "mcp_registry_name": "io.github.LevapVeeskela/vigil",
-  "deterministic_only": "vigil scan --no-llm",
+  "deterministic_only": "vigil scan --offline",
   "json_report": "vigil scan --format json",
   "sarif": "vigil scan --format sarif --fail-on high",
   "status_json": "vigil status --json",
@@ -531,7 +531,7 @@ args = ["-y", "lv24-vigil", "mcp"]
   ],
   "writes_source_files": ["vigil fix --apply", "vigil_fix mode=apply"],
   "network": {
-    "none": ["vigil scan --no-llm", "vigil hardening", "vigil mcp-audit", "vigil sbom"],
+    "none": ["vigil scan --offline", "vigil hardening", "vigil mcp-audit", "vigil sbom"],
     "osv": ["vigil dependencies", "vigil_dependencies", "scan.osv: true"],
     "model": ["scan and review with a model", "vigil fix", "vigil threat-model", "vigil_explain"]
   },
@@ -545,8 +545,8 @@ args = ["-y", "lv24-vigil", "mcp"]
 | Вам нужно | MCP-инструмент | CLI |
 | --- | --- | --- |
 | Просканировать репозиторий | `vigil_scan` | `vigil scan <path> --no-llm --format json` |
-| Посмотреть только изменённые строки | `vigil_review` | `vigil review --base origin/main --format json` |
-| Разобраться в одной находке | `vigil_explain` | — |
+| Проверить изменённые файлы | `vigil_review` | `vigil review --base origin/main --format json` |
+| Разобраться в одной находке | `vigil_explain` | `vigil explain FINDING_ID --scan ID --json` (только описание правила) |
 | Получить исправление как diff | `vigil_fix` с `apply=false` | `vigil fix <finding-id>` |
 | Убедиться, что исправление сработало | `vigil_verify` | просканировать снова |
 | Проверить зависимости по известным advisory | `vigil_dependencies` | `vigil dependencies . --format json` |
@@ -554,7 +554,7 @@ args = ["-y", "lv24-vigil", "mcp"]
 | Оценить защиту релиза | `vigil_hardening` | `vigil hardening . --format json` |
 | Список правил или проверка окружения | `vigil_rules`, `vigil_status` | `vigil rules --json`, `vigil status --json` |
 | Принять находку | `vigil_baseline` | `vigil baseline add <finding-id> --reason TEXT` |
-| Отрендерить или перечислить сохранённые сканы | `vigil_report`, `vigil_history` | `vigil report --format json` |
+| Открыть отчёт или список проверок | `vigil_report`, `vigil_history` | `vigil report --offline --format json`, `vigil history --json` |
 
 ### Аргументы MCP-инструментов
 
@@ -600,6 +600,9 @@ args = ["-y", "lv24-vigil", "mcp"]
 `severity` — это `info`, `low`, `medium`, `high` или `critical`; `source` —
 `rule`, `llm` или `hybrid`. Передавайте `id` в `vigil fix`, `vigil_explain` и
 `vigil_verify`. `fingerprint` переживает сдвиг строки, `id` — нет.
+При `inconclusive: true` результат не подтверждён. Перед закрытием замечания
+проверьте `reason`. Например, `too_large` означает, что исходный файл превысил
+лимит размера. Добавление исключения в baseline или в код не считается исправлением.
 
 ### Правила, которые важны при управлении
 
@@ -626,6 +629,31 @@ args = ["-y", "lv24-vigil", "mcp"]
 
 Полный индекс для агентов: [`llms.txt`](llms.txt) · онбординг:
 [`AGENTS.md`](AGENTS.md) · рецепты клиентов: [docs/mcp.md](docs/mcp.md).
+
+### Разбор сохранённой проверки в сборке из исходников
+
+Команды `vigil scan --offline` и `vigil review --offline` отключают обращения
+к модели и OSV. В опубликованной версии 0.11.0 используйте `--no-llm --no-osv`.
+
+В каталоге проекта выберите проверку через `vigil history --json` и откройте
+отчёт командой `vigil report --offline --scan ID --format json --output -`.
+Перед вызовом `vigil explain FINDING_ID --scan ID --json` посмотрите инструкции
+в `vigil instructions --json`. Выбранная HTTP-модель получит описание правила
+из встроенного реестра и показанные инструкции. Код проекта, текст отчёта и
+пути файлов остаются на машине. Исходная проверка не меняется.
+[Справка CLI](docs/cli.md#history-and-explanations).
+
+Версия 1.2 относится к справочнику инструкций для всех 14 инструментов MCP.
+Для объяснения через доверенный локальный сервер, совместимый с OpenAI Chat
+Completions, задайте `VIGIL_PROVIDER=custom`, `VIGIL_MODEL` и `VIGIL_BASE_URL`.
+[Режим без ключа](docs/providers.md) требует адреса обратной связи, например
+`http://127.0.0.1:1234/v1`, и параметра `VIGIL_NO_AUTH=1`.
+
+Vigil Desktop доступен в виде отдельной локальной сборки для Windows.
+Он запускает встроенный CLI офлайн и обращается к модели по кнопке
+«Объяснить правило». Публичного релиза Desktop пока нет.
+[Спецификация](docs/plans/2026-12-23-unified-vigil-spec.md) и
+[план работ](docs/plans/2026-12-23-unified-vigil-plan.md).
 
 ## Провайдеры
 
@@ -761,8 +789,11 @@ Severity, confidence, baseline и маскирование: [docs/rules.md](docs
 
 ## Перед коммитом / перед деплоем
 
-Единый детерминированный гейт: `vigil scan --no-llm --fail-on high`. Без модели,
-без ключа, без сети.
+Для локальной проверки запускайте `vigil scan --offline --fail-on high`.
+В командах `scan` и `review` флаг `--offline` отключает и модель, и OSV.
+Один `--no-llm` оставляет настроенные запросы к OSV включёнными. В версии
+0.11.0 используйте `--no-llm --no-osv`. После обновления переустановите
+управляемые хуки с прежним режимом и порогом, чтобы обновить их скрипты.
 
 | Задача | Путь | Настройка |
 | --- | --- | --- |
@@ -780,7 +811,7 @@ vigil hook status
 vigil hook uninstall
 ```
 
-Хук коммита запускает `git diff --cached --unified=0 --no-color | vigil scan --diff - --no-llm --fail-on high --quiet`.
+Хук коммита запускает `git diff --cached --unified=0 --no-color | vigil scan --diff - --offline --fail-on high --quiet`.
 Хук пуша сравнивает с `@{upstream}` и откатывается на `HEAD~1` (затем `HEAD` в
 ветке с одним коммитом). Файл помечен `# managed by lv24-vigil`, учитывает
 `VIGIL_BIN` (по умолчанию `vigil`) и не заменяет чужой хук без `--force`;
@@ -828,7 +859,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm i -g lv24-vigil@latest
-      - run: vigil scan . --no-llm --format sarif --output vigil.sarif --fail-on "$FAIL_ON"
+      - run: vigil scan . --no-llm --no-osv --format sarif --output vigil.sarif --fail-on "$FAIL_ON"
       - if: always() && hashFiles('vigil.sarif') != ''
         uses: github/codeql-action/upload-sarif@v4
         with: { sarif_file: vigil.sarif }
@@ -858,7 +889,7 @@ vigil:
     GIT_DEPTH: "0"
   script:
     - npm i -g lv24-vigil@latest
-    - vigil scan . --no-llm --format sarif --output vigil.sarif --fail-on high
+    - vigil scan . --no-llm --no-osv --format sarif --output vigil.sarif --fail-on high
   artifacts:
     when: always
     paths: [vigil.sarif]

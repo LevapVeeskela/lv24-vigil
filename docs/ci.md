@@ -222,10 +222,10 @@ release version, not npm `latest`.
 
 Inputs: `path`, `fail-on`, `no-llm`, `format`, `version`. Outputs: `sarif` /
 `report` (the report path), `exit-code` and `version`. The action runs a full
-scan, not a diff review. Use the CLI `review --base` form below when you want to
-gate only changed lines.
+scan. Use `review --base` to check changed files in full. Supply a unified
+patch with `review --diff` to limit deterministic checks to added lines.
 
-## Review only changed lines
+## Review changed files
 
 ```bash
 vigil review --base origin/main --format sarif --fail-on high > vigil.sarif

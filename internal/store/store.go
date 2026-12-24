@@ -197,18 +197,73 @@ func (s *Store) Get(id string) (*model.ScanResult, error) {
 
 // List returns up to limit summaries, newest first. limit <= 0 means all.
 func (s *Store) List(limit int) ([]Summary, error) {
+	return s.list("", limit)
+}
+
+// ListForRoot filters before applying the limit. Unrelated directories can
+// share the user cache when the selected folder is outside a Git checkout.
+func (s *Store) ListForRoot(root string, limit int) ([]Summary, error) {
+	canonical, err := canonicalRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	return s.list(canonical, limit)
+}
+
+// GetForRoot loads an explicit scan or the newest one for this directory.
+func (s *Store) GetForRoot(root, id string) (*model.ScanResult, error) {
+	canonical, err := canonicalRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	if id == "" {
+		recent, err := s.list(canonical, 1)
+		if err != nil {
+			return nil, err
+		}
+		if len(recent) == 0 {
+			return nil, errors.New("no scans for this directory")
+		}
+		id = recent[0].ID
+	}
+	res, err := s.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	if !matchesRoot(res, canonical, id) {
+		return nil, errors.New("scan does not belong to this directory")
+	}
+	return res, nil
+}
+
+func canonicalRoot(root string) (string, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// The scanner records the resolved absolute root. Only resolve the caller's
+// directory on disk, never follow paths from a stored report.
+func matchesRoot(res *model.ScanResult, canonical, id string) bool {
+	rel, err := filepath.Rel(canonical, res.Root)
+	return err == nil && rel == "." && res.ID == id
+}
+
+func (s *Store) list(root string, limit int) ([]Summary, error) {
 	entries, err := s.entries()
 	if err != nil {
 		return nil, err
 	}
-	if limit > 0 && len(entries) > limit {
+	if root == "" && limit > 0 && len(entries) > limit {
 		entries = entries[:limit]
 	}
 
 	out := make([]Summary, 0, len(entries))
 	for _, e := range entries {
 		res, err := s.Get(e.id)
-		if err != nil {
+		if err != nil || (root != "" && !matchesRoot(res, root, e.id)) {
 			continue
 		}
 		sum := Summary{
@@ -228,6 +283,9 @@ func (s *Store) List(limit int) ([]Summary, error) {
 			}
 		}
 		out = append(out, sum)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
 	}
 	return out, nil
 }

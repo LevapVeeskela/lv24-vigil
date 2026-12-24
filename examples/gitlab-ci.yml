@@ -1,7 +1,7 @@
 # Deterministic security gate for merge requests, main and manual runs.
 # Copy this file to .gitlab-ci.yml (or include it from your pipeline).
 #
-# The scan is offline (--no-llm): no model key is needed. The optional
+# The scan is offline (--no-llm --no-osv): no model key is needed. The optional
 # pre-check uploads the same SARIF to the LV24 control plane only when the
 # VIGIL_SECURITY_API_TOKEN CI/CD variable is configured.
 
@@ -23,7 +23,7 @@ vigil:
     - npm i -g lv24-vigil@latest
     - |
       set +e
-      vigil scan . --no-llm --format sarif --output vigil.sarif --fail-on "$VIGIL_FAIL_ON"
+      vigil scan . --no-llm --no-osv --format sarif --output vigil.sarif --fail-on "$VIGIL_FAIL_ON"
       code=$?
       set -e
       if [ -n "${VIGIL_SECURITY_API_TOKEN:-}" ] && [ -f vigil.sarif ]; then

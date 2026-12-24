@@ -61,7 +61,7 @@ func TestHookInstallStatusUninstall(t *testing.T) {
 		`command -v "$VIGIL_BIN"`,
 		"git diff --cached --quiet",
 		"git diff --cached --unified=0 --no-color",
-		`git diff --cached --unified=0 --no-color | "$VIGIL_BIN" scan --diff - --no-llm --fail-on 'high' --quiet`,
+		`git diff --cached --unified=0 --no-color | "$VIGIL_BIN" scan --diff - --offline --fail-on 'high' --quiet`,
 		"refusing to skip the security check",
 	} {
 		if !strings.Contains(script, want) {
@@ -223,7 +223,7 @@ func TestHookPrePushScriptUsesUpstreamWithFallback(t *testing.T) {
 		"@{upstream}",
 		"base='HEAD~1'",
 		"base='HEAD'",
-		`"$VIGIL_BIN" scan --changed --base "$base" --no-llm --fail-on 'critical' --quiet`,
+		`"$VIGIL_BIN" scan --changed --base "$base" --offline --fail-on 'critical' --quiet`,
 		"--fail-on 'critical'",
 	} {
 		if !strings.Contains(script, want) {
@@ -311,7 +311,7 @@ func TestHookPreCommitScriptScansStagedDiff(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read fake argv: %v", err)
 	}
-	want := "scan\n--diff\n-\n--no-llm\n--fail-on\nhigh\n--quiet\n"
+	want := "scan\n--diff\n-\n--offline\n--fail-on\nhigh\n--quiet\n"
 	if got := string(data); got != want {
 		t.Fatalf("hook argv = %q, want %q", got, want)
 	}

@@ -128,7 +128,7 @@ The server exposes 14 tools (13 in read-only mode, which hides `vigil_fix`):
 | Tool | Purpose | Side effects |
 |---|---|---|
 | `vigil_scan` | Scan the repository or a directory. Runs deterministic rules first, then optional LLM analysis. | local scan history (`readOnlyHint: false`); network to the configured model, and to OSV when `scan.osv` is on |
-| `vigil_review` | Review only changed lines, or a supplied unified diff. | local scan history (`readOnlyHint: false`); network to the configured model, and to OSV when `scan.osv` is on |
+| `vigil_review` | Review entire changed files or added lines from a supplied unified diff. | local scan history (`readOnlyHint: false`); network to the configured model, and to OSV when `scan.osv` is on |
 | `vigil_explain` | Explain one finding: what the code does, why it matters, how an attacker could use it, and a fix direction. | network to the configured model |
 | `vigil_fix` | Propose a validated unified diff, then apply exactly the proposal a human reviewed. | network to the configured model on propose; stores an authenticated proposal under `.vigil/pending` (or the user cache when that path is unsafe); writes source files only on a bound `mode=apply`; never commits |
 | `vigil_threat_model` | Generate a STRIDE-style threat model from a bounded repository map. | network to the configured model |
@@ -175,6 +175,20 @@ A lookup never guesses. An ambiguous prefix, a path with several findings and no
 the scan has findings. Each candidate carries `findingId`, `ruleId`, `location`
 and `severity`, never a snippet. Passing both `findingId` and `path` is
 `VGL-ARGS`.
+
+### Verification outcomes
+
+`vigil_verify` checks the original file with the deterministic rules and ignores
+baseline and inline suppressions. A fingerprint or same-rule location match
+sets `stillPresent: true`. Only a covered, complete recheck can return
+`resolved: true`. When the result is uncertain, both flags are false and
+`inconclusive: true` carries a machine-readable `reason`:
+
+- `target_not_selected` or `no_files_scanned` for missing coverage.
+- A file skip reason such as `too_large`, `binary` or `missing`. A tracked
+  deletion confirmed by Git relative to HEAD is reported as `deleted`.
+- `rule_unavailable` for a disabled or unavailable rule or a model-only finding.
+- `truncated`, `partial` or `scan_error` for an incomplete result.
 
 ### Bound output
 

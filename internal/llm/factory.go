@@ -90,6 +90,11 @@ var providerNames = []string{
 // New builds the provider client described by cfg. A missing provider, model
 // or API key produces an actionable error instead of a failed network call.
 func New(cfg config.Config, logger *slog.Logger) (Client, error) {
+	if cfg.NoAuth {
+		if err := cfg.Validate(); err != nil {
+			return nil, err
+		}
+	}
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -158,6 +163,12 @@ func New(cfg config.Config, logger *slog.Logger) (Client, error) {
 		defaultMaxTokens:   cfg.MaxTokens,
 		defaultTemperature: cfg.Temperature,
 		http:               newTransport(provider, cfg.Timeout, apiKey, logger),
+	}
+	if cfg.NoAuth {
+		// A loopback-only request must never follow a redirect off the machine.
+		base.http.client.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}
 	}
 
 	switch provider {

@@ -76,9 +76,9 @@ func parseFlagSet(fs *flag.FlagSet, args []string) ([]string, error) {
 
 // buildApp resolves configuration and wires the runtime. Diagnostics go to
 // stderr only: stdout may be a report or the MCP protocol stream.
-func buildApp(root string, stderr io.Writer) (*app.App, error) {
+func buildApp(root string, stderr io.Writer, opts ...app.Option) (*app.App, error) {
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	return app.New(root, logger)
+	return app.New(root, logger, opts...)
 }
 
 func printWarnings(w io.Writer, warnings []string) {

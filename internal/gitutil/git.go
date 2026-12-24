@@ -103,6 +103,17 @@ func ChangedFiles(ctx context.Context, root, baseRef string) ([]string, error) {
 	return rels, nil
 }
 
+// Deleted reports a tracked deletion relative to HEAD. A missing file alone
+// is insufficient evidence, including in an unborn or unavailable repository.
+func Deleted(ctx context.Context, root, path string) bool {
+	if !filepath.IsLocal(path) {
+		return false
+	}
+	out, err := runGit(ctx, root, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv",
+		"--no-renames", "--relative", "--name-only", "--diff-filter=D", "-z", "HEAD", "--", path)
+	return err == nil && out == filepath.ToSlash(path)+"\x00"
+}
+
 // Diff returns a unified diff of the working tree against baseRef with no
 // context lines. Paths are relative to root.
 func Diff(ctx context.Context, root, baseRef string) (string, error) {

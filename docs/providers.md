@@ -258,9 +258,31 @@ vigil scan
 The base URL must point at the API root that contains `chat/completions`, usually
 ending in `/v1`. Vigil appends `chat/completions` to it.
 
-`custom` requires `VIGIL_BASE_URL` and a non-empty `VIGIL_API_KEY`; use a
-placeholder value if the endpoint ignores the key. Vigil does not guess a base
-URL.
+`custom` requires a base URL, a model ID and normally a key. When changing
+the provider to `custom` or overriding a configured custom URL, pass a key for
+the new endpoint in `VIGIL_API_KEY`. Vigil will not forward a key from the
+previous user-file profile.
+
+For a local server that accepts unauthenticated requests, opt in explicitly
+for one process. For example, with an existing scan in this directory:
+
+```bash
+VIGIL_PROVIDER=custom VIGIL_MODEL=my-local-model \
+VIGIL_BASE_URL=http://127.0.0.1:1234/v1 VIGIL_NO_AUTH=1 \
+vigil explain "$FINDING_ID" --scan "$SCAN_ID" --json
+```
+
+`VIGIL_NO_AUTH=1` clears configured and inherited model keys. This setting
+accepts only `custom` with an HTTP(S) loopback address, including `localhost`
+and `[::1]`. Credentials, query strings and fragments are rejected. The client
+does not follow redirects. This setting affects model authentication only.
+Use `--offline` to disable both model and OSV calls during scans.
+
+`vigil status --json` reports configuration. A successful `vigil explain`
+confirms a response from the chosen HTTP provider. The CLI sends the metadata
+of a built-in rule and the policy shown by `vigil instructions`. The external
+`command` provider is excluded from this mode because it runs in the project
+directory and can access files independently.
 
 ## Model settings
 
@@ -293,8 +315,10 @@ scan:
   use_llm: false
 ```
 
-`--no-llm` is the strongest switch. The scan still runs every deterministic rule
-and produces the same report formats.
+`--no-llm` skips model analysis and leaves OSV settings unchanged. For a
+local-only check, use `vigil scan --offline` or `vigil review --offline`.
+These commands disable both integrations while keeping deterministic rules
+and report formats available.
 
 ## Config file example
 

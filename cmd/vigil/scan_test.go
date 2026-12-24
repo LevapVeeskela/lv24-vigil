@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -175,6 +176,35 @@ func TestScanDiffFromStdin(t *testing.T) {
 		if f.RuleID == "VGL-SEC-003" && f.Location.Path != "extra.go" {
 			t.Errorf("finding path = %q, want extra.go", f.Location.Path)
 		}
+	}
+}
+
+func TestReviewBaseScansWholeChangedFiles(t *testing.T) {
+	dir := newHookRepo(t)
+	clearProviderEnv(t)
+	t.Setenv("VIGIL_CONFIG", filepath.Join(dir, "missing.yaml"))
+	const original = "package demo\nconst token = \"" + testGitHubToken + "\"\n"
+	writeTestFile(t, dir, "demo.go", original)
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", args...).Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	// A temporary index tree gives us a stable base without creating a commit.
+	git("add", "demo.go")
+	base := git("write-tree")
+	writeTestFile(t, dir, "demo.go", original+"// new line\n")
+	out, _, err := runCLI(t, "review", "--offline", "--base", base, "--format", "json")
+	if err != nil || !findRule(decodeScan(t, out), "VGL-SEC-003") {
+		t.Fatalf("review --base should include unchanged lines within a changed file: %v", err)
+	}
+	writeTestFile(t, dir, "change.diff", git("diff", "--unified=0", "--no-color", base, "--", "demo.go")+"\n")
+	out, _, err = runCLI(t, "review", "--offline", "--base", base, "--diff", "change.diff", "--format", "json")
+	if err != nil || findRule(decodeScan(t, out), "VGL-SEC-003") {
+		t.Fatalf("explicit --diff should only include added lines: %v", err)
 	}
 }
 

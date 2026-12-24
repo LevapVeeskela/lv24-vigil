@@ -3,7 +3,7 @@ name: vigil
 # Deterministic security gate for pull requests, main and manual runs.
 # Copy this file to .github/workflows/vigil.yml.
 #
-# The scan is offline (--no-llm): no model key is needed and forks stay green.
+# The scan is offline (--no-llm --no-osv): no model key is needed and forks stay green.
 # The optional pre-check uploads the same SARIF to the LV24 control plane only
 # when the VIGIL_SECURITY_API_TOKEN secret is configured.
 
@@ -57,7 +57,7 @@ jobs:
       - name: Scan
         # The report is written before the exit code, so a --fail-on failure
         # still leaves vigil.sarif for the upload step below.
-        run: vigil scan . --no-llm --format sarif --output vigil.sarif --fail-on "$FAIL_ON"
+        run: vigil scan . --no-llm --no-osv --format sarif --output vigil.sarif --fail-on "$FAIL_ON"
 
       - name: Upload SARIF
         if: always() && hashFiles('vigil.sarif') != ''

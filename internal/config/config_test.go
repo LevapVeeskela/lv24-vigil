@@ -16,7 +16,7 @@ func clearEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("VIGIL_CONFIG", filepath.Join(t.TempDir(), "missing.yaml"))
 	for _, env := range []string{
-		"VIGIL_PROVIDER", "VIGIL_MODEL", "VIGIL_BASE_URL", "VIGIL_API_KEY",
+		"VIGIL_PROVIDER", "VIGIL_MODEL", "VIGIL_BASE_URL", "VIGIL_API_KEY", "VIGIL_NO_AUTH",
 		"VIGIL_MAX_TOKENS", "VIGIL_TEMPERATURE", "VIGIL_MAX_STEPS", "VIGIL_TIMEOUT",
 		"VIGIL_MODE", "VIGIL_MIN_SEVERITY", "VIGIL_MAX_FINDINGS", "VIGIL_CONCURRENCY",
 		"VIGIL_FORMAT", "VIGIL_USE_LLM", "VIGIL_NO_LLM",
@@ -311,6 +311,59 @@ func TestCustomRequiresBaseURL(t *testing.T) {
 	}
 	if cfg.BaseURL != "https://llm.example/v1" {
 		t.Errorf("BaseURL = %q", cfg.BaseURL)
+	}
+}
+
+func TestNoAuthRequiresExplicitLocalCustomProvider(t *testing.T) {
+	clearEnv(t)
+	dir := t.TempDir()
+	t.Setenv("VIGIL_MODEL", "fixture")
+	t.Setenv("VIGIL_PROVIDER", ProviderCustom)
+	t.Setenv("VIGIL_BASE_URL", "http://localhost:1234/v1")
+	if _, err := Load(dir); err == nil {
+		t.Fatal("custom without an explicit anonymous mode accepted a missing key")
+	}
+	t.Setenv("VIGIL_NO_AUTH", "maybe")
+	if _, err := Load(dir); err == nil {
+		t.Fatal("invalid VIGIL_NO_AUTH accepted")
+	}
+	t.Setenv("VIGIL_NO_AUTH", "1")
+	t.Setenv("VIGIL_API_KEY", "must-not-be-inherited")
+	for _, addr := range []string{"http://localhost:1234/v1", "http://127.0.0.1/v1", "https://[::1]:8090/v1"} {
+		t.Setenv("VIGIL_BASE_URL", addr)
+		cfg, err := Load(dir)
+		if err != nil || !cfg.NoAuth || cfg.APIKey != "" {
+			t.Errorf("anonymous client on %s: %v, key set=%t", addr, err, cfg.APIKey != "")
+		}
+	}
+	for _, addr := range []string{"https://example.org", "http://localhost.example", "file:///test",
+		"http://user:fixture@localhost/v1", "http://localhost/?key=fixture", "http://127.0.0.1/#fixture"} {
+		t.Setenv("VIGIL_BASE_URL", addr)
+		if _, err := Load(dir); err == nil || strings.Contains(err.Error(), "fixture") {
+			t.Errorf("invalid local URL accepted or echoed: %v", err)
+		}
+	}
+	t.Setenv("VIGIL_BASE_URL", "http://localhost/v1")
+	t.Setenv("VIGIL_PROVIDER", ProviderOpenAI)
+	if _, err := Load(dir); err == nil {
+		t.Fatal("anonymous mode accepted a hosted provider")
+	}
+}
+
+func TestCustomOverrideDoesNotInheritProfileCredential(t *testing.T) {
+	clearEnv(t)
+	dir := t.TempDir()
+	t.Setenv("VIGIL_CONFIG", writeConfig(t, dir, "profile.yaml", "provider: custom\nbase_url: https://example.org/v1\nmodel: fixture\napi_key: profile-key\n"))
+	if cfg, err := Load(dir); err != nil || cfg.APIKey == "" {
+		t.Fatal("configured custom profile must still work")
+	}
+	t.Setenv("VIGIL_BASE_URL", "http://localhost:1234/v1")
+	if _, err := Load(dir); err == nil {
+		t.Fatal("profile credential followed a custom URL override")
+	}
+	t.Setenv("VIGIL_API_KEY", "explicit-key")
+	if cfg, err := Load(dir); err != nil || cfg.APIKey != "explicit-key" {
+		t.Fatal("explicit credential was not used")
 	}
 }
 

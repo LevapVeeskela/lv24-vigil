@@ -26,7 +26,7 @@ Make sure `$(go env GOPATH)/bin` is on `PATH` after a Go install.
 
 ## Configure
 
-Add the repository and the hook to `.pre-commit-config.yaml`:
+For the published 0.11.0 release, override `entry` to disable both the model and OSV. Add the repository and the hook to `.pre-commit-config.yaml`:
 
 ```yaml
 repos:
@@ -34,6 +34,7 @@ repos:
     rev: v0.11.0
     hooks:
       - id: vigil-scan
+        entry: vigil scan --no-llm --no-osv --fail-on high
 ```
 
 Then install the git hook and run once over the whole tree:
@@ -47,7 +48,7 @@ Hook ids in [`.pre-commit-hooks.yaml`](../.pre-commit-hooks.yaml):
 
 | id | entry | When to enable |
 | --- | --- | --- |
-| `vigil-scan` | `vigil scan --no-llm --fail-on high` | Default gate: all 263 deterministic rules |
+| `vigil-scan` | `vigil scan --offline --fail-on high` | Default gate: all 263 deterministic rules |
 | `vigil-mcp-audit` | `vigil mcp-audit --fail-on high` | Opt-in: only for repositories that commit MCP server configuration |
 
 Both hooks set `pass_filenames: false` and `always_run: true`, so they scan the
@@ -64,6 +65,7 @@ repos:
     rev: v0.11.0
     hooks:
       - id: vigil-scan
+        entry: vigil scan --no-llm --no-osv --fail-on high
       - id: vigil-mcp-audit   # add only if the repo contains MCP config
 ```
 
@@ -75,7 +77,7 @@ flag twice):
 
 ```yaml
       - id: vigil-scan
-        entry: vigil scan --no-llm --fail-on critical
+        entry: vigil scan --no-llm --no-osv --fail-on critical
 ```
 
 Accepted values: `low`, `medium`, `high`, `critical`.

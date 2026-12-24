@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/levapveeskela/lv24-vigil/internal/gitutil"
 	"github.com/levapveeskela/lv24-vigil/internal/mcp"
 	"github.com/levapveeskela/lv24-vigil/internal/model"
 )
@@ -28,6 +29,7 @@ type verifyPayload struct {
 	Resolved       bool            `json:"resolved"`
 	StillPresent   bool            `json:"stillPresent"`
 	Inconclusive   bool            `json:"inconclusive,omitempty"`
+	Reason         string          `json:"reason,omitempty"`
 	MatchKind      string          `json:"matchKind,omitempty"`
 	Match          *model.Finding  `json:"match,omitempty"`
 	FilesScanned   int             `json:"filesScanned"`
@@ -41,7 +43,7 @@ func registerVerify(srv *mcp.Server, d Deps) {
 		Name:  "vigil_verify",
 		Title: "Verify that a Vigil finding is gone",
 		Description: "Re-scan the finding's file (or explicit paths) with the deterministic rules and report " +
-			"whether the same fingerprint is still present. Useful after a fix.",
+			"whether the same fingerprint is still present. An inconclusive result includes a reason and never counts as resolved.",
 		InputSchema: mcp.ObjectSchema(map[string]any{
 			"findingId": mcp.Prop("string", "Finding ID (VGL-...), fingerprint (fp_...) or a unique prefix."),
 			"path":      mcp.Prop("string", "Repository-relative path of the finding; use with line instead of findingId."),
@@ -91,7 +93,7 @@ func handleVerify(ctx context.Context, d Deps, raw json.RawMessage) (*mcp.CallTo
 		paths = []string{f.Location.Path}
 	}
 
-	// Verification ignores the baseline and the configured severity floor: the
+	// Verification ignores suppressions and the configured severity floor: the
 	// question is whether the issue is still in the code, not whether it is
 	// currently accepted.
 	opts := d.App.Options(model.ScanRequest{
@@ -101,7 +103,8 @@ func handleVerify(ctx context.Context, d Deps, raw json.RawMessage) (*mcp.CallTo
 		MaxFindings: 10000,
 		NoBaseline:  true,
 	})
-	scanRes, err := d.App.Scanner.ScanPaths(ctx, root, paths, opts)
+	opts.NoInlineSuppressions = true
+	scanRes, coverage, err := d.App.Scanner.ScanPathsWithCoverage(ctx, root, paths, opts)
 	if err != nil {
 		return errorResult(d, "verification scan failed: %v", err), nil
 	}
@@ -145,7 +148,6 @@ func handleVerify(ctx context.Context, d Deps, raw json.RawMessage) (*mcp.CallTo
 		Root:           root,
 		Paths:          paths,
 		Resolution:     res,
-		Resolved:       !stillPresent,
 		StillPresent:   stillPresent,
 		MatchKind:      matchKind,
 		FilesScanned:   scanRes.Stats.FilesScanned,
@@ -153,11 +155,14 @@ func handleVerify(ctx context.Context, d Deps, raw json.RawMessage) (*mcp.CallTo
 		Remaining:      scanRes.Findings,
 		Warnings:       scanRes.Errors,
 	}
-	// If nothing was scanned and the scanner reported errors (for example a
-	// path outside the root), absence of the fingerprint proves nothing.
-	if !stillPresent && scanRes.Stats.FilesScanned == 0 && len(scanRes.Errors) > 0 {
-		payload.Resolved = false
-		payload.Inconclusive = true
+	if !stillPresent {
+		ruleEnabled := len(d.App.Registry.Filter([]string{f.RuleID}, opts.DisableRules)) > 0
+		payload.Reason = verificationGap(scanRes, coverage, *f, ruleEnabled)
+		if payload.Reason == "missing" && gitutil.Deleted(ctx, root, f.Location.Path) {
+			payload.Reason = "deleted"
+		}
+		payload.Inconclusive = payload.Reason != ""
+		payload.Resolved = !payload.Inconclusive
 	}
 	if fpMatch != nil {
 		payload.Match = fpMatch
@@ -166,6 +171,30 @@ func handleVerify(ctx context.Context, d Deps, raw json.RawMessage) (*mcp.CallTo
 	}
 
 	return result(d, verifySummary(payload), payload), nil
+}
+
+// Positive matches stand on their own. Absence is meaningful only if the
+// target and its rule were covered and the resulting list is complete.
+func verificationGap(res *model.ScanResult, coverage map[string]string, target model.Finding, ruleEnabled bool) string {
+	reason, included := coverage[target.Location.Path]
+	switch {
+	case !included:
+		return "target_not_selected"
+	case reason != "":
+		return reason
+	case res.Stats.FilesScanned == 0:
+		return "no_files_scanned"
+	case !ruleEnabled || target.RuleID == "" || target.Source == model.SourceLLM || res.Stats.RulesRun == 0:
+		return "rule_unavailable"
+	case res.Stats.Truncated > 0 || res.Stats.FindingsTotal > len(res.Findings):
+		return "truncated"
+	case len(res.Errors) != 0:
+		return "scan_error"
+	case res.Stats.FilesSkipped > res.Stats.SkippedReasons["duplicate"]:
+		return "partial"
+	default:
+		return ""
+	}
 }
 
 func verifySummary(p verifyPayload) string {
@@ -184,7 +213,7 @@ func verifySummary(p verifyPayload) string {
 			fmt.Fprintf(&b, "**Result: STILL PRESENT** — the finding fingerprint is still present at `%s`.\n", locationString(p.Match.Location))
 		}
 	} else if p.Inconclusive {
-		b.WriteString("**Result: INCONCLUSIVE** — no files were scanned, so the missing fingerprint proves nothing. Check the paths and the warnings below.\n")
+		fmt.Fprintf(&b, "**Result: INCONCLUSIVE** — unable to verify the original finding (%s). Check the target file, enabled rules and scan limits.\n", p.Reason)
 	} else {
 		b.WriteString("**Result: RESOLVED** — the finding fingerprint no longer appears in the re-scan.\n")
 	}

@@ -82,6 +82,7 @@ func (c Config) Entries() []Entry {
 	add("model", c.Model, false)
 	add("base_url", RedactURL(c.BaseURL), false)
 	add("api_key", c.APIKey, true)
+	add("no_auth", strconv.FormatBool(c.NoAuth), false)
 	add("max_tokens", strconv.Itoa(c.MaxTokens), false)
 	add("temperature", strconv.FormatFloat(c.Temperature, 'g', -1, 64), false)
 	add("timeout", c.Timeout.String(), false)

@@ -8,7 +8,7 @@
     `go install github.com/levapveeskela/lv24-vigil/cmd/vigil@latest`.
     The hook passes no filenames, so it scans the project instead of the staged
     file list.
-  entry: vigil scan --no-llm --fail-on high
+  entry: vigil scan --offline --fail-on high
   language: system
   pass_filenames: false
   always_run: true

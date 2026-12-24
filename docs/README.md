@@ -1,9 +1,14 @@
 # Documentation index — Vigil
 
-`docs/` has **25 top-level Markdown files**: 23 documents that existed before this index, the
-new [ARCHITECTURE.md](ARCHITECTURE.md) front door, and this index. The separate
-[plans/](plans/) folder is historical. Start with the architecture, then jump to the task you
-need.
+Start with [the architecture](ARCHITECTURE.md) or go directly to
+[offline scans and stored reports](cli.md#history-and-explanations).
+The [provider guide](providers.md) covers local model setup. Guidance 1.2
+describes all 14 MCP tools and is available through `vigil instructions --json`.
+
+The [unified Vigil specification](plans/2026-12-23-unified-vigil-spec.md)
+and [delivery plan](plans/2026-12-23-unified-vigil-plan.md) cover the CLI,
+MCP server and separate local Windows Desktop build. Desktop has no public
+release yet. Older work is archived in [plans/](plans/).
 
 ## Start here
 

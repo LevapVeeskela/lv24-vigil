@@ -90,7 +90,12 @@ Install only `lv24-vigil`.
 
 ## Commands
 
-    vigil scan [path] --no-llm              deterministic rules only, no network
+    vigil scan [path] --offline             disable model and OSV (also on review)
+    vigil scan [path] --no-llm              skip model, keep configured OSV
+    vigil history --json                    stored scans in the current directory
+    vigil report --offline --scan ID --format json --output -
+    vigil instructions --json               built-in model policy and tool guide
+    vigil explain FINDING_ID --scan ID --json   HTTP model, trusted rule metadata only
     vigil scan [path]                       add LLM triage if a model is configured
     vigil scan --format json                JSON report on stdout
     vigil scan --format sarif --fail-on high
@@ -121,7 +126,7 @@ Default scan path is the current directory.
 
 Run the deterministic gate before every commit or handoff:
 
-    vigil scan . --no-llm --fail-on high
+    vigil scan . --offline --fail-on high
 
 Install the local guard once per clone:
 
@@ -138,7 +143,7 @@ the composite `action.yml`.
 
 Agent rules:
 
-- Run `vigil scan . --no-llm --fail-on high` before committing or deploying.
+- Run `vigil scan . --offline --fail-on high` before committing or deploying.
 - Use `vigil hook install` for a local pre-commit or pre-push gate.
 - Never auto-apply a fix (`vigil fix --apply` / `vigil_fix mode=apply` without a
   reviewed proposal), never
@@ -223,8 +228,9 @@ If Vigil is installed globally, use `["vigil", "mcp"]` instead of npx.
 Read-only unless noted.
 
 - vigil_scan(path?, mode?, useLlm?, ...) — scan a repository; writes scan history.
-- vigil_review(baseRef?, diff?, ...) — review changed lines; writes scan history.
-- vigil_explain(findingId) — explain one finding.
+- vigil_review(baseRef?, diff?, ...) — check changed files or added lines from a supplied diff. Writes scan history.
+- vigil_explain(findingId) — explain one finding, optionally with file context.
+  For registry metadata only, use the separate CLI command vigil explain.
 - vigil_fix(findingId|path+line, mode?, fixId?, diffSha256?) — propose a diff; mode=apply writes only the reviewed stored proposal.
 - vigil_threat_model(path?) — STRIDE-style threat model.
 - vigil_status() — provider, model, engine and store status.
