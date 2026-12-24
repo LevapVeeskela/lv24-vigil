@@ -211,13 +211,13 @@ func coalesceLines(nums []int) []LineRange {
 // the added lines, padded with empty strings so line numbers still refer to the
 // real file. The added text comes from the diff itself, so a patch does not
 // have to be applied to the working tree to be scanned.
-func buildDiffFiles(ctx context.Context, root string, opts Options) ([]*rules.File, int, map[string]int, []string, error) {
+func buildDiffFiles(ctx context.Context, root string, opts Options) ([]*rules.File, int, map[string]int, skipPathRecorder, []string, error) {
 	parsed, err := parseDiff(opts.Diff)
 	if err != nil {
-		return nil, 0, nil, nil, err
+		return nil, 0, nil, skipPathRecorder{}, nil, err
 	}
 	if len(parsed.ranges) == 0 {
-		return nil, 0, nil, nil, nil
+		return nil, 0, nil, skipPathRecorder{}, nil, nil
 	}
 
 	maxBytes := effectiveMaxFileBytes(opts.MaxFileBytes)
@@ -231,35 +231,40 @@ func buildDiffFiles(ctx context.Context, root string, opts Options) ([]*rules.Fi
 	sort.Strings(paths)
 
 	var (
-		files       []*rules.File
-		skipped     int
-		reasons     map[string]int
-		errs        []string
-		totalPadded int
+		files        []*rules.File
+		skipped      int
+		reasons      map[string]int
+		skippedPaths skipPathRecorder
+		errs         []string
+		totalPadded  int
 	)
 	for _, rel := range paths {
 		if err := ctx.Err(); err != nil {
-			return files, skipped, reasons, errs, err
+			return files, skipped, reasons, skippedPaths, errs, err
 		}
 		if reason, skip := hardSkipReason(rel); skip {
 			skipped++
 			reasons = countSkip(reasons, reason)
+			skippedPaths.record(rel, reason)
 			continue
 		}
 		if matcher.ignored(rel, false) {
 			skipped++
 			reasons = countSkip(reasons, skipReasonIgnored)
+			skippedPaths.record(rel, skipReasonIgnored)
 			continue
 		}
 		if !matcher.included(rel) {
 			skipped++
 			reasons = countSkip(reasons, skipReasonNotIncluded)
+			skippedPaths.record(rel, skipReasonNotIncluded)
 			continue
 		}
 		absPath, cleanRel, ok := resolveWithin(root, rel)
 		if !ok {
 			skipped++
 			reasons = countSkip(reasons, skipReasonUnsafePath)
+			skippedPaths.record(rel, skipReasonUnsafePath)
 			errs = append(errs, fmt.Sprintf("diff path outside scan root: %s", rel))
 			continue
 		}
@@ -275,11 +280,13 @@ func buildDiffFiles(ctx context.Context, root string, opts Options) ([]*rules.Fi
 			// The diff names the file but contributes no added line to read.
 			skipped++
 			reasons = countSkip(reasons, skipReasonMissing)
+			skippedPaths.record(cleanRel, skipReasonMissing)
 			continue
 		}
 		if maxLine > maxDiffPaddedLines || totalPadded+maxLine > maxDiffPaddedLines {
 			skipped++
 			reasons = countSkip(reasons, skipReasonTooLarge)
+			skippedPaths.record(cleanRel, skipReasonTooLarge)
 			errs = append(errs, fmt.Sprintf("diff %s: padded line budget exceeded (line range ends at %d)", rel, maxLine))
 			continue
 		}
@@ -295,11 +302,13 @@ func buildDiffFiles(ctx context.Context, root string, opts Options) ([]*rules.Fi
 		if int64(len(joined)) > maxBytes {
 			skipped++
 			reasons = countSkip(reasons, skipReasonTooLarge)
+			skippedPaths.record(cleanRel, skipReasonTooLarge)
 			continue
 		}
 		if isBinary([]byte(joined)) {
 			skipped++
 			reasons = countSkip(reasons, skipReasonBinary)
+			skippedPaths.record(cleanRel, skipReasonBinary)
 			continue
 		}
 
@@ -312,5 +321,5 @@ func buildDiffFiles(ctx context.Context, root string, opts Options) ([]*rules.Fi
 			Size:     len(joined),
 		})
 	}
-	return files, skipped, reasons, errs, nil
+	return files, skipped, reasons, skippedPaths, errs, nil
 }

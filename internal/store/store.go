@@ -40,6 +40,7 @@ type Summary struct {
 	Findings  int       `json:"findings"`
 	Critical  int       `json:"critical"`
 	High      int       `json:"high"`
+	ScopeKind string    `json:"scopeKind,omitempty"`
 }
 
 // Open resolves the history directory for root and creates it if needed.
@@ -270,6 +271,9 @@ func (s *Store) list(root string, limit int) ([]Summary, error) {
 			ID:        res.ID,
 			StartedAt: res.StartedAt,
 			Findings:  len(res.Findings),
+		}
+		if res.Scope != nil {
+			sum.ScopeKind = res.Scope.Kind
 		}
 		if sum.StartedAt.IsZero() {
 			sum.StartedAt = e.started

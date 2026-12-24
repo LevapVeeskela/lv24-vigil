@@ -27,6 +27,7 @@ vigil
 | `vigil baseline` | List, add, remove, prune or clear the suppression baseline. |
 | `vigil report` | Render a stored scan. `--format junit` is available here only. |
 | `vigil history` | List stored scans for the current directory. |
+| `vigil compare <before> <after>` | Compare two stored scans (or JSON report files without `--offline`) without re-scanning. |
 | `vigil instructions` | Show the versioned guidance used by `explain`. |
 | `vigil explain` | Ask a configured HTTP model to explain a registered rule from an existing scan. |
 | `vigil precheck` | Upload a SARIF report to the LV24 security control plane as a pre-check. |
@@ -692,4 +693,30 @@ A scan is saved after it finishes:
 
 The store keeps the last 50 scans. `vigil status` shows the resolved store path.
 `vigil report` reads the latest one. The MCP tool `vigil_history` lists recent
-entries.
+entries. History entries include an optional `scopeKind` (`full`, `changed`,
+`diff`, or `paths`) when the scan recorded a `scope` object.
+
+## Comparing scans
+
+```bash
+vigil compare <before> <after> [--format md|json] [--output FILE] [--offline]
+```
+
+`compare` evaluates fingerprint multiplicity, suppression transitions and
+coverage between two runs without re-scanning or contacting a network service.
+With `--offline`, both arguments must be stored scan IDs belonging to the
+current directory; JSON report files (including legacy schema v1 reports
+without `scope`) are accepted only without `--offline`.
+
+- Findings absent from a skipped, truncated, erroring, deleted, out-of-scope or
+  `diff`-only run are reported as `unverified` with a reason (for example
+  `file_skipped:too_large`, `outside_scope`, `rule_not_run`, or
+  `unknown_scope`), never as `resolved`.
+- Active-to-suppressed transitions are reported as `accepted` (baseline),
+  `suppressed_inline` (inline directive) or `suppressed`, and suppressed-to-active
+  transitions are reported as `returned`.
+- Each saved scan and JSON report now carries an optional `scope` block
+  (`kind`, `baseRef`, `headCommit`, `dirty`, `rulesetHash`, `ruleIds`,
+  `filterHash`, `minSeverity`, `maxFindings`, `maxFileBytes`, `noBaseline`,
+  `noInlineSuppressions`, `osv`, bounded `scannedPaths` and `skippedPaths`).
+  Raw diffs, secrets and full configuration files are never recorded.

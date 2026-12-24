@@ -59,8 +59,9 @@ type walkResult struct {
 	skipped int
 	// reasons counts skipped files by stable key; every skipped++ above has a
 	// matching entry here, so skipped == sum(reasons).
-	reasons map[string]int
-	errs    []string
+	reasons      map[string]int
+	skippedPaths skipPathRecorder
+	errs         []string
 }
 
 // walkFiles walks root and returns the text files that pass the ignore rules,
@@ -100,6 +101,12 @@ func walkFiles(ctx context.Context, root string, opts Options) (*walkResult, err
 				}
 				res.skipped++
 				res.reasons = countSkip(res.reasons, skipReasonWalkError)
+				if relWalk, rerr := filepath.Rel(absDir, p); rerr == nil {
+					if relDir != "" {
+						relWalk = filepath.Join(relDir, relWalk)
+					}
+					res.skippedPaths.record(relWalk, skipReasonWalkError)
+				}
 				return nil
 			}
 			if err := ctx.Err(); err != nil {
@@ -110,6 +117,7 @@ func walkFiles(ctx context.Context, root string, opts Options) (*walkResult, err
 			if err != nil {
 				res.skipped++
 				res.reasons = countSkip(res.reasons, skipReasonPathError)
+				res.skippedPaths.record(p, skipReasonPathError)
 				res.errs = append(res.errs, fmt.Sprintf("relative path for %s: %v", p, err))
 				return nil
 			}
@@ -139,6 +147,7 @@ func walkFiles(ctx context.Context, root string, opts Options) (*walkResult, err
 				if lowerName == ".git" || lowerName == ".vigil" {
 					res.skipped++
 					res.reasons = countSkip(res.reasons, skipReasonToolState)
+					res.skippedPaths.record(rel, skipReasonToolState)
 					return nil
 				}
 			}
@@ -164,12 +173,14 @@ func walkFiles(ctx context.Context, root string, opts Options) (*walkResult, err
 				if !opts.FollowLinks {
 					res.skipped++
 					res.reasons = countSkip(res.reasons, skipReasonSymlink)
+					res.skippedPaths.record(rel, skipReasonSymlink)
 					return nil
 				}
 				info, err := os.Stat(p)
 				if err != nil {
 					res.skipped++
 					res.reasons = countSkip(res.reasons, skipReasonSymlinkError)
+					res.skippedPaths.record(rel, skipReasonSymlinkError)
 					res.errs = append(res.errs, fmt.Sprintf("stat %s: %v", rel, err))
 					return nil
 				}
@@ -185,6 +196,7 @@ func walkFiles(ctx context.Context, root string, opts Options) (*walkResult, err
 					if err != nil {
 						res.skipped++
 						res.reasons = countSkip(res.reasons, skipReasonSymlinkError)
+						res.skippedPaths.record(rel, skipReasonSymlinkError)
 						res.errs = append(res.errs, fmt.Sprintf("resolve symlink %s: %v", rel, err))
 						return nil
 					}
@@ -203,18 +215,22 @@ func walkFiles(ctx context.Context, root string, opts Options) (*walkResult, err
 			if matcher.ignored(rel, false) {
 				res.skipped++
 				res.reasons = countSkip(res.reasons, skipReasonIgnored)
+				res.skippedPaths.record(rel, skipReasonIgnored)
 				return nil
 			}
 			if !matcher.included(rel) {
 				res.skipped++
 				res.reasons = countSkip(res.reasons, skipReasonNotIncluded)
+				res.skippedPaths.record(rel, skipReasonNotIncluded)
 				return nil
 			}
 
 			f, err := loadFile(p, rel, maxBytes, opts.FollowLinks)
 			if err != nil {
+				reason := skipReasonForErr(err)
 				res.skipped++
-				res.reasons = countSkip(res.reasons, skipReasonForErr(err))
+				res.reasons = countSkip(res.reasons, reason)
+				res.skippedPaths.record(rel, reason)
 				if !isSkipError(err) {
 					res.errs = append(res.errs, fmt.Sprintf("read %s: %v", rel, err))
 				}

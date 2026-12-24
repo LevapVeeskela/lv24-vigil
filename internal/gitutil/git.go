@@ -114,6 +114,25 @@ func Deleted(ctx context.Context, root, path string) bool {
 	return err == nil && out == filepath.ToSlash(path)+"\x00"
 }
 
+// HeadInfo returns the current HEAD commit SHA (empty if unborn or outside git)
+// and whether the working tree has uncommitted or untracked changes (nil if git
+// is unavailable or root is outside a repository).
+func HeadInfo(ctx context.Context, root string) (commit string, dirty *bool) {
+	if strings.TrimSpace(root) == "" {
+		root = "."
+	}
+	out, err := runGit(ctx, root, "rev-parse", "--verify", "--quiet", "HEAD")
+	if err == nil {
+		commit = strings.TrimSpace(out)
+	}
+	status, serr := runGit(ctx, root, "status", "--porcelain", "--untracked-files=normal")
+	if serr == nil {
+		d := strings.TrimSpace(status) != ""
+		dirty = &d
+	}
+	return commit, dirty
+}
+
 // Diff returns a unified diff of the working tree against baseRef with no
 // context lines. Paths are relative to root.
 func Diff(ctx context.Context, root, baseRef string) (string, error) {

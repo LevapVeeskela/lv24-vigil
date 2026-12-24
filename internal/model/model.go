@@ -304,6 +304,37 @@ type ScanRequest struct {
 	DisableOSV bool `json:"-"`
 }
 
+// Scope kind values recorded in ScanScope.Kind.
+const (
+	ScopeKindFull    = "full"
+	ScopeKindChanged = "changed"
+	ScopeKindDiff    = "diff"
+	ScopeKindPaths   = "paths"
+)
+
+// ScanScope records the effective scope, ruleset and coverage boundaries of a
+// scan so two runs can be compared without claiming false remediation. It never
+// contains raw diffs, secrets or the full configuration file.
+type ScanScope struct {
+	Kind                  string            `json:"kind"`
+	BaseRef               string            `json:"baseRef,omitempty"`
+	HeadCommit            string            `json:"headCommit,omitempty"`
+	Dirty                 *bool             `json:"dirty,omitempty"`
+	RulesetHash           string            `json:"rulesetHash,omitempty"`
+	RuleIDs               []string          `json:"ruleIds,omitempty"`
+	FilterHash            string            `json:"filterHash,omitempty"`
+	MinSeverity           Severity          `json:"minSeverity,omitempty"`
+	MaxFindings           int               `json:"maxFindings,omitempty"`
+	MaxFileBytes          int64             `json:"maxFileBytes,omitempty"`
+	NoBaseline            bool              `json:"noBaseline,omitempty"`
+	NoInlineSuppressions  bool              `json:"noInlineSuppressions,omitempty"`
+	OSV                   bool              `json:"osv,omitempty"`
+	ScannedPaths          []string          `json:"scannedPaths,omitempty"`
+	ScannedPathsTruncated bool              `json:"scannedPathsTruncated,omitempty"`
+	SkippedPaths          map[string]string `json:"skippedPaths,omitempty"`
+	SkippedPathsTruncated bool              `json:"skippedPathsTruncated,omitempty"`
+}
+
 // ScanResult is the full output of one scan.
 type ScanResult struct {
 	ID          string     `json:"id"`
@@ -314,6 +345,7 @@ type ScanResult struct {
 	Findings    []Finding  `json:"findings"`
 	Suppressed  []Finding  `json:"suppressed,omitempty"`
 	Stats       Stats      `json:"stats"`
+	Scope       *ScanScope `json:"scope,omitempty"`
 	Model       *ModelInfo `json:"model,omitempty"`
 	ThreatModel string     `json:"threatModel,omitempty"`
 	Errors      []string   `json:"errors,omitempty"`

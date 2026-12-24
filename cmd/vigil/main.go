@@ -71,6 +71,8 @@ func runWithIO(args []string, stdout, stderr io.Writer) error {
 		return runBaseline(rest, stdout, stderr)
 	case "report":
 		return runReport(rest, stdout, stderr)
+	case "compare":
+		return runCompare(rest, stdout, stderr)
 	case "history":
 		return runHistory(rest, stdout)
 	case "instructions":
@@ -101,6 +103,7 @@ Usage:
   vigil scan [path] [flags]        scan a repository or directory
   vigil review [flags]             review changed files or added lines from --diff
   vigil history [--json]           list stored scans for this directory
+  vigil compare BEFORE AFTER       compare two scans without re-scanning
   vigil instructions [--json]      show model guidance without contacting a model
   vigil explain FINDING_ID [flags] explain a stored finding using rule metadata only
   vigil fix FINDING_ID [flags]     propose (or apply) a fix

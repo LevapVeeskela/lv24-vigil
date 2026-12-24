@@ -6,6 +6,16 @@ stable.
 
 ## Unreleased
 
+- Added optional `scope` metadata (`model.ScanScope`) to stored scans and JSON
+  reports (without raw diffs, secrets or full config) and optional `scopeKind`
+  to `history` entries.
+- Added `internal/compare` and `vigil compare <before> <after>` (`--format
+  md|json`, `--output`, `--offline`) to compare scans by fingerprint
+  multiplicity, suppression state and coverage. Skipped, truncated, deleted,
+  out-of-scope and legacy unknown-scope findings are reported as `unverified`,
+  never falsely marked `resolved`.
+- Added `gitutil.HeadInfo` to capture HEAD commit SHA and working-tree dirtiness
+  for scan scope comparability.
 - Guidance 1.2 requests concise plain-text explanations that preserve the
   rule severity and distinguish configuration warnings from observed events.
   The guide version stays in catalogue metadata outside the model prompt.

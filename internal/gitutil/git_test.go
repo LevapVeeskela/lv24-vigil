@@ -292,4 +292,40 @@ func TestRepoRootOutsideRepo(t *testing.T) {
 	if _, err := RepoRoot(dir); err == nil {
 		t.Fatal("expected an error outside a git repository")
 	}
+	commit, dirty := HeadInfo(context.Background(), dir)
+	if commit != "" || dirty != nil {
+		t.Fatalf("HeadInfo outside repo = (%q, %v), want (\"\", nil)", commit, dirty)
+	}
+}
+
+func TestHeadInfo(t *testing.T) {
+	requireGit(t)
+	dir := initRepo(t)
+	writeFile(t, dir, "a.go", "package a\n")
+	commit, dirty := HeadInfo(context.Background(), dir)
+	if commit != "" {
+		t.Fatalf("unborn repo commit = %q, want empty", commit)
+	}
+	if dirty == nil || !*dirty {
+		t.Fatalf("unborn repo with untracked file dirty = %v, want true", dirty)
+	}
+
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "initial")
+	commit, dirty = HeadInfo(context.Background(), dir)
+	if len(commit) != 40 {
+		t.Fatalf("commit = %q, want 40-char SHA", commit)
+	}
+	if dirty == nil || *dirty {
+		t.Fatalf("clean repo dirty = %v, want false", dirty)
+	}
+
+	writeFile(t, dir, "a.go", "package a\n// edit\n")
+	commit2, dirty2 := HeadInfo(context.Background(), dir)
+	if commit2 != commit {
+		t.Fatalf("commit changed = %q, want %q", commit2, commit)
+	}
+	if dirty2 == nil || !*dirty2 {
+		t.Fatalf("dirty repo dirty = %v, want true", dirty2)
+	}
 }

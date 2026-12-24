@@ -91,30 +91,50 @@ func (s *Scanner) Scan(ctx context.Context, opts Options) (*model.ScanResult, er
 
 	switch {
 	case strings.TrimSpace(opts.Diff) != "":
-		files, skipped, reasons, errs, err := buildDiffFiles(ctx, root, opts)
+		files, skipped, reasons, skippedPaths, errs, err := buildDiffFiles(ctx, root, opts)
 		if err != nil {
 			return nil, err
 		}
-		return s.scanFiles(ctx, files, opts, skipped, reasons, errs, started)
+		return s.scanFilesWithScope(ctx, files, opts, skipped, reasons, errs, started, scopeMeta{
+			kind:                  model.ScopeKindDiff,
+			skippedPaths:          skippedPaths.paths,
+			skippedPathsTruncated: skippedPaths.truncated,
+		})
 	case opts.ChangedOnly:
 		paths, err := gitutil.ChangedFiles(ctx, root, opts.BaseRef)
 		if err != nil {
 			return nil, err
 		}
-		filtered, skipped, reasons := filterChangedPaths(paths, opts)
+		filtered, skipped, reasons, filterSkipped := filterChangedPaths(paths, opts)
 		res, err := s.ScanPaths(ctx, root, filtered, opts)
 		if err != nil {
 			return nil, err
 		}
 		res.Stats.FilesSkipped += skipped
 		res.Stats.SkippedReasons = mergeReasons(res.Stats.SkippedReasons, reasons)
+		if res.Scope != nil {
+			res.Scope.Kind = model.ScopeKindChanged
+			baseRef := strings.TrimSpace(opts.BaseRef)
+			if baseRef == "" {
+				baseRef = "HEAD"
+			}
+			res.Scope.BaseRef = baseRef
+			res.Scope.SkippedPaths, res.Scope.SkippedPathsTruncated = mergeSkippedPaths(
+				res.Scope.SkippedPaths, res.Scope.SkippedPathsTruncated,
+				filterSkipped.paths, filterSkipped.truncated,
+			)
+		}
 		return res, nil
 	default:
 		walked, err := walkFiles(ctx, root, opts)
 		if err != nil {
 			return nil, err
 		}
-		return s.scanFiles(ctx, walked.files, opts, walked.skipped, walked.reasons, walked.errs, started)
+		return s.scanFilesWithScope(ctx, walked.files, opts, walked.skipped, walked.reasons, walked.errs, started, scopeMeta{
+			kind:                  model.ScopeKindFull,
+			skippedPaths:          walked.skippedPaths.paths,
+			skippedPathsTruncated: walked.skippedPaths.truncated,
+		})
 	}
 }
 
@@ -127,7 +147,7 @@ func (s *Scanner) ScanFiles(ctx context.Context, files []*rules.File, opts Optio
 			opts.Root = filepath.Clean(abs)
 		}
 	}
-	return s.scanFiles(ctx, files, opts, 0, nil, nil, started)
+	return s.scanFilesWithScope(ctx, files, opts, 0, nil, nil, started, scopeMeta{kind: model.ScopeKindPaths})
 }
 
 // ScanPaths scans exactly the given paths, relative to root (absolute paths
@@ -153,10 +173,11 @@ func (s *Scanner) ScanPathsWithCoverage(ctx context.Context, root string, paths 
 
 	maxBytes := effectiveMaxFileBytes(opts.MaxFileBytes)
 	var (
-		files   []*rules.File
-		skipped int
-		reasons map[string]int
-		errs    []string
+		files        []*rules.File
+		skipped      int
+		reasons      map[string]int
+		skippedPaths skipPathRecorder
+		errs         []string
 	)
 	coverage := make(map[string]string, len(paths))
 	for _, p := range paths {
@@ -167,6 +188,7 @@ func (s *Scanner) ScanPathsWithCoverage(ctx context.Context, root string, paths 
 		if !ok {
 			skipped++
 			reasons = countSkip(reasons, skipReasonOutsideRoot)
+			skippedPaths.record(p, skipReasonOutsideRoot)
 			errs = append(errs, fmt.Sprintf("skip %q: outside scan root", p))
 			continue
 		}
@@ -178,8 +200,10 @@ func (s *Scanner) ScanPathsWithCoverage(ctx context.Context, root string, paths 
 		f, err := loadFile(absPath, relPath, maxBytes, opts.FollowLinks)
 		if err != nil {
 			skipped++
-			coverage[relPath] = skipReasonForErr(err)
-			reasons = countSkip(reasons, coverage[relPath])
+			reason := skipReasonForErr(err)
+			coverage[relPath] = reason
+			reasons = countSkip(reasons, reason)
+			skippedPaths.record(relPath, reason)
 			if !isSkipError(err) && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, fmt.Sprintf("read %s: %v", relPath, err))
 			}
@@ -188,11 +212,19 @@ func (s *Scanner) ScanPathsWithCoverage(ctx context.Context, root string, paths 
 		coverage[relPath] = ""
 		files = append(files, f)
 	}
-	res, err := s.scanFiles(ctx, files, opts, skipped, reasons, errs, started)
+	res, err := s.scanFilesWithScope(ctx, files, opts, skipped, reasons, errs, started, scopeMeta{
+		kind:                  model.ScopeKindPaths,
+		skippedPaths:          skippedPaths.paths,
+		skippedPathsTruncated: skippedPaths.truncated,
+	})
 	return res, coverage, err
 }
 
 func (s *Scanner) scanFiles(ctx context.Context, input []*rules.File, opts Options, skipped int, reasons map[string]int, initialErrors []string, started time.Time) (*model.ScanResult, error) {
+	return s.scanFilesWithScope(ctx, input, opts, skipped, reasons, initialErrors, started, scopeMeta{kind: model.ScopeKindPaths})
+}
+
+func (s *Scanner) scanFilesWithScope(ctx context.Context, input []*rules.File, opts Options, skipped int, reasons map[string]int, initialErrors []string, started time.Time, meta scopeMeta) (*model.ScanResult, error) {
 	if started.IsZero() {
 		started = time.Now().UTC()
 	}
@@ -218,6 +250,7 @@ func (s *Scanner) scanFiles(ctx context.Context, input []*rules.File, opts Optio
 		res.Stats.SkippedReasons = reasons
 	}
 	res.Stats.RulesRun = len(selected)
+	res.Scope = buildScanScope(ctx, meta, opts, selected, files)
 	for _, f := range files {
 		res.Stats.BytesScanned += int64(len(f.Content))
 	}
@@ -287,28 +320,32 @@ func (s *Scanner) scanFiles(ctx context.Context, input []*rules.File, opts Optio
 // this a repository's own .vigil history, node_modules or generated bundles
 // would be scanned as if they were source. It returns the kept paths plus the
 // skipped count and reasons, so coverage cannot silently omit changed files.
-func filterChangedPaths(paths []string, opts Options) ([]string, int, map[string]int) {
+func filterChangedPaths(paths []string, opts Options) ([]string, int, map[string]int, skipPathRecorder) {
 	excludes := append(defaultExcludePatterns(), opts.Exclude...)
 	matcher := newIgnoreMatcher(excludes, opts.Include)
 	out := make([]string, 0, len(paths))
 	skipped := 0
 	var reasons map[string]int
+	var skippedPaths skipPathRecorder
 	for _, p := range paths {
 		switch {
 		case hasHardSkipSegment(p):
 			skipped++
 			reasons = countSkip(reasons, skipReasonToolState)
+			skippedPaths.record(p, skipReasonToolState)
 		case matcher.ignored(p, false):
 			skipped++
 			reasons = countSkip(reasons, skipReasonIgnored)
+			skippedPaths.record(p, skipReasonIgnored)
 		case !matcher.included(p):
 			skipped++
 			reasons = countSkip(reasons, skipReasonNotIncluded)
+			skippedPaths.record(p, skipReasonNotIncluded)
 		default:
 			out = append(out, p)
 		}
 	}
-	return out, skipped, reasons
+	return out, skipped, reasons, skippedPaths
 }
 
 func (s *Scanner) selectedRules(opts Options) []rules.Rule {

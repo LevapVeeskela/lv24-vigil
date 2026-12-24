@@ -24,6 +24,7 @@ type jsonScanResult struct {
 	Findings      []model.Finding  `json:"findings"`
 	Suppressed    []model.Finding  `json:"suppressed"`
 	Stats         model.Stats      `json:"stats"`
+	Scope         *model.ScanScope `json:"scope,omitempty"`
 	Model         *model.ModelInfo `json:"model,omitempty"`
 	ThreatModel   string           `json:"threatModel,omitempty"`
 	Errors        []string         `json:"errors"`
@@ -55,6 +56,7 @@ func renderJSON(res *model.ScanResult) ([]byte, error) {
 		Findings:      append([]model.Finding{}, res.Findings...),
 		Suppressed:    suppressed,
 		Stats:         stats,
+		Scope:         res.Scope,
 		Model:         res.Model,
 		ThreatModel:   res.ThreatModel,
 		Errors:        append([]string{}, res.Errors...),

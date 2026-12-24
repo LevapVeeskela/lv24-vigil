@@ -138,7 +138,7 @@ func TestScanFilesSkippedReasons(t *testing.T) {
 }
 
 func TestFilterChangedPathsCountsSkippedFiles(t *testing.T) {
-	kept, skipped, reasons := filterChangedPaths(
+	kept, skipped, reasons, _ := filterChangedPaths(
 		[]string{"src/a.go", "node_modules/x.js", "generated/y.go"},
 		Options{Exclude: []string{"generated/**"}},
 	)
@@ -149,7 +149,7 @@ func TestFilterChangedPathsCountsSkippedFiles(t *testing.T) {
 		t.Fatalf("skipped=%d reasons=%v, want tool_state=1 ignored=1", skipped, reasons)
 	}
 
-	kept, skipped, reasons = filterChangedPaths(
+	kept, skipped, reasons, _ = filterChangedPaths(
 		[]string{"src/a.go", "docs/z.md"},
 		Options{Include: []string{"src/**"}},
 	)
